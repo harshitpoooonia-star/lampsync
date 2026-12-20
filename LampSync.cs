@@ -583,14 +583,19 @@ class UsbBoard : IDisposable {
 static class UI {
   public static float Scale = 1;
   public static int D(double v) { return (int)Math.Round(v * Scale); }
-  public static readonly Color Bg = Hex("#0e1015"), Side = Hex("#12151b"), Card = Hex("#171b23"), Card2 = Hex("#1f2430"),
-    Hover = Hex("#272d3b"), Line = Hex("#2a3040"), Text = Hex("#e9ecf2"), Dim = Hex("#8a93a6"), Acc = Hex("#7aa2ff"),
-    Sel = Hex("#222b42"), Ok = Hex("#3ddc84"), Warn = Hex("#ffb020"), Field = Hex("#0f1218");
+  // iOS dark-mode system colours: black base, grouped fills, systemBlue accent, systemGreen switches.
+  public static readonly Color Bg = Hex("#000000"), Side = Hex("#121214"), Card = Hex("#1c1c1e"), Card2 = Hex("#2c2c2e"),
+    Hover = Hex("#3a3a3c"), Line = Hex("#38383a"), Text = Hex("#ffffff"), Dim = Hex("#98989f"), Acc = Hex("#0a84ff"),
+    Sel = Hex("#1a3a5c"), Ok = Hex("#30d158"), Warn = Hex("#ff9f0a"), Field = Hex("#1c1c1e");
   public static Font Body, Small, Bold, Title, Big, H2;
+  static string Face() {  // Segoe UI Variable is Windows 11's answer to SF Pro; fall back to Segoe UI on older Windows
+    foreach (FontFamily f in FontFamily.Families) if (f.Name == "Segoe UI Variable Display") return f.Name;
+    return "Segoe UI";
+  }
   public static void Init(float scale) {
-    Scale = scale;
-    Body = new Font("Segoe UI", 10f); Small = new Font("Segoe UI", 9f); Bold = new Font("Segoe UI Semibold", 10.5f);
-    Title = new Font("Segoe UI Semibold", 20f); Big = new Font("Segoe UI Semibold", 15f); H2 = new Font("Segoe UI Semibold", 8.5f);
+    Scale = scale; string face = Face();
+    Body = new Font(face, 10.5f); Small = new Font(face, 9f); Bold = new Font(face, 10.5f, FontStyle.Bold);
+    Title = new Font(face, 24f, FontStyle.Bold); Big = new Font(face, 15f, FontStyle.Bold); H2 = new Font(face, 8.5f, FontStyle.Bold);
   }
   public static Color Hex(string h) { return ColorTranslator.FromHtml(h); }
   public static GraphicsPath Round(RectangleF r, float rad) {
@@ -616,18 +621,20 @@ static class UI {
 }
 
 class Btn : Control {
-  public bool Selected, Primary;
+  public bool Selected, Primary, Nav;   // Nav: sidebar row (left aligned, tinted when selected)
   public Color? Swatch;
-  bool hover;
+  bool hover, down;
   public Btn(string text) {
     Text = text;
     SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
     Cursor = Cursors.Hand; Font = UI.Body; ForeColor = UI.Text;
-    Size = new Size(Math.Max(UI.D(88), TextRenderer.MeasureText(text, UI.Body).Width + UI.D(32)), UI.D(36));
+    Size = new Size(Math.Max(UI.D(88), TextRenderer.MeasureText(text, UI.Body).Width + UI.D(34)), UI.D(36));
   }
   public void Select(bool v) { if (Selected != v) { Selected = v; Invalidate(); } }
   protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
-  protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+  protected override void OnMouseLeave(EventArgs e) { hover = false; down = false; Invalidate(); base.OnMouseLeave(e); }
+  protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
+  protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
   protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
   protected override void OnTextChanged(EventArgs e) { Invalidate(); base.OnTextChanged(e); }
   protected override void OnPaint(PaintEventArgs e) {
@@ -635,55 +642,105 @@ class Btn : Control {
     g.Clear(BackColor);
     g.SmoothingMode = SmoothingMode.AntiAlias;
     bool on = hover && Enabled;
-    Color fill, border, text = UI.Text;
-    float pen = 1;
-    if (Swatch.HasValue) { fill = Swatch.Value; border = Selected ? UI.Text : on ? UI.Dim : fill; pen = Selected ? UI.D(2.5) : UI.D(1.5); }
-    else if (Primary) { fill = on ? ControlPaint.Light(UI.Acc, 0.3f) : UI.Acc; border = fill; text = UI.Bg; }
-    else if (Selected) { fill = UI.Sel; border = UI.Acc; }
-    else { fill = on ? UI.Hover : UI.Card2; border = UI.Line; }
-    if (!Enabled) { text = UI.Dim; if (Primary) { fill = UI.Card2; border = UI.Line; } }
-    RectangleF r = new RectangleF(pen / 2, pen / 2, Width - pen - 1, Height - pen - 1);
-    using (GraphicsPath p = UI.Round(r, UI.D(Swatch.HasValue ? 8 : 10)))
-    using (SolidBrush b = new SolidBrush(fill)) using (Pen pn = new Pen(border, pen)) { g.FillPath(b, p); g.DrawPath(pn, p); }
-    if (!Swatch.HasValue)
-      TextRenderer.DrawText(g, Text, Font, ClientRectangle, text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+    RectangleF r = new RectangleF(1, 1, Width - 3, Height - 3);
+    if (Swatch.HasValue) {  // colour dot: a ring marks the chosen one, like iOS's colour picker
+      float d = Math.Min(r.Width, r.Height) - (Selected ? UI.D(8) : 0);
+      RectangleF dot = new RectangleF((Width - d) / 2, (Height - d) / 2, d, d);
+      using (SolidBrush b = new SolidBrush(Enabled ? Swatch.Value : Color.FromArgb(90, Swatch.Value))) g.FillEllipse(b, dot);
+      using (Pen hl = new Pen(Color.FromArgb(70, Color.White), 1)) g.DrawEllipse(hl, dot);
+      if (Selected || on) using (Pen pn = new Pen(Selected ? UI.Text : UI.Dim, UI.D(2))) g.DrawEllipse(pn, 1, 1, Width - 3, Height - 3);
+      return;
+    }
+    Color fill, text = UI.Text;
+    if (Nav) { fill = Selected ? Color.FromArgb(60, 120, 120, 128) : on ? Color.FromArgb(34, 120, 120, 128) : BackColor; if (Selected) text = UI.Acc; }
+    else if (Primary || Selected) { fill = down ? ControlPaint.Dark(UI.Acc, 0.1f) : on ? ControlPaint.Light(UI.Acc, 0.15f) : UI.Acc; }
+    else fill = down ? UI.Hover : on ? UI.Hover : UI.Card2;
+    if (!Enabled) { text = UI.Dim; if (Primary || Selected) fill = UI.Card2; }
+    using (GraphicsPath p = UI.Round(r, Nav ? UI.D(10) : r.Height / 2))
+    using (SolidBrush b = new SolidBrush(fill)) g.FillPath(b, p);
+    TextFormatFlags f = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | (Nav ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter);
+    Rectangle tr = Nav ? new Rectangle(UI.D(14), 0, Width - UI.D(20), Height) : ClientRectangle;
+    TextRenderer.DrawText(g, Text, Font, tr, text, f);
   }
 }
 
-class Toggle : Control {
-  bool on;
+class Toggle : Control {  // iOS switch: green track, white knob that slides
+  bool on; float pos;
+  readonly System.Windows.Forms.Timer anim = new System.Windows.Forms.Timer { Interval = 15 };
   public event EventHandler Changed;
-  public bool Checked { get { return on; } set { if (on != value) { on = value; Invalidate(); } } }
+  public bool Checked { get { return on; } set { if (on != value) { on = value; anim.Start(); } } }
   public Toggle(string text) {
     Text = text;
     SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
     Cursor = Cursors.Hand; Font = UI.Body; ForeColor = UI.Text;
-    Size = new Size(UI.D(52) + TextRenderer.MeasureText(text, UI.Body).Width, UI.D(28));
+    Size = new Size(UI.D(51 + 14) + TextRenderer.MeasureText(text, UI.Body).Width, UI.D(31));
+    anim.Tick += delegate {
+      float target = on ? 1 : 0; pos += (target - pos) * 0.4f;
+      if (Math.Abs(target - pos) < 0.02f) { pos = target; anim.Stop(); }
+      Invalidate();
+    };
   }
-  protected override void OnClick(EventArgs e) { on = !on; Invalidate(); if (Changed != null) Changed(this, e); base.OnClick(e); }
+  protected override void Dispose(bool d) { if (d) anim.Dispose(); base.Dispose(d); }
+  protected override void OnClick(EventArgs e) { on = !on; anim.Start(); if (Changed != null) Changed(this, e); base.OnClick(e); }
   protected override void OnPaint(PaintEventArgs e) {
     Graphics g = e.Graphics;
     g.Clear(BackColor);
     g.SmoothingMode = SmoothingMode.AntiAlias;
-    int w = UI.D(38), h = UI.D(22), y = (Height - h) / 2;
-    using (GraphicsPath p = UI.Round(new RectangleF(0, y, w, h), h / 2f)) using (SolidBrush b = new SolidBrush(on ? UI.Acc : UI.Line)) g.FillPath(b, p);
-    int k = h - UI.D(6);
-    using (SolidBrush b = new SolidBrush(on ? UI.Bg : UI.Text)) g.FillEllipse(b, on ? w - k - UI.D(3) : UI.D(3), y + UI.D(3), k, k);
-    TextRenderer.DrawText(g, Text, Font, new Rectangle(w + UI.D(10), 0, Width - w - UI.D(10), Height), ForeColor, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+    int w = UI.D(51), h = UI.D(31), y = (Height - h) / 2;
+    Color track = Blend(UI.Hover, UI.Ok, pos);
+    using (GraphicsPath p = UI.Round(new RectangleF(0, y, w, h), h / 2f)) using (SolidBrush b = new SolidBrush(track)) g.FillPath(b, p);
+    int k = h - UI.D(4), x = (int)(UI.D(2) + pos * (w - k - UI.D(4)));
+    using (SolidBrush sh = new SolidBrush(Color.FromArgb(60, 0, 0, 0))) g.FillEllipse(sh, x, y + UI.D(2) + UI.D(1.5), k, k);
+    using (SolidBrush b = new SolidBrush(Color.White)) g.FillEllipse(b, x, y + UI.D(2), k, k);
+    TextRenderer.DrawText(g, Text, Font, new Rectangle(w + UI.D(14), 0, Width - w - UI.D(14), Height), ForeColor, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+  }
+  static Color Blend(Color a, Color b, float t) { return Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t)); }
+}
+
+// iOS slider: thin track filled with the accent colour, big white knob.
+class Slider : Control {
+  public int Minimum, Maximum = 100, Value;
+  public event EventHandler Changed, Released;
+  bool drag;
+  public Slider() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true); Cursor = Cursors.Hand; Height = UI.D(32); }
+  int K { get { return UI.D(28); } }
+  void SetFrom(int x) {
+    float t = Math.Max(0, Math.Min(1, (x - K / 2f) / Math.Max(1, Width - K)));
+    int v = Minimum + (int)Math.Round(t * (Maximum - Minimum));
+    if (v != Value) { Value = v; Invalidate(); if (Changed != null) Changed(this, EventArgs.Empty); }
+  }
+  protected override void OnMouseDown(MouseEventArgs e) { drag = true; Capture = true; SetFrom(e.X); base.OnMouseDown(e); }
+  protected override void OnMouseMove(MouseEventArgs e) { if (drag) SetFrom(e.X); base.OnMouseMove(e); }
+  protected override void OnMouseUp(MouseEventArgs e) { if (drag && Released != null) Released(this, EventArgs.Empty); drag = false; Capture = false; base.OnMouseUp(e); }
+  protected override void OnPaint(PaintEventArgs e) {
+    Graphics g = e.Graphics; g.Clear(BackColor); g.SmoothingMode = SmoothingMode.AntiAlias;
+    float t = Maximum > Minimum ? (Value - Minimum) / (float)(Maximum - Minimum) : 0;
+    float cx = K / 2f + t * (Width - K), cy = Height / 2f, th = UI.D(4);
+    using (GraphicsPath p = UI.Round(new RectangleF(K / 2f, cy - th / 2, Width - K, th), th / 2)) using (SolidBrush b = new SolidBrush(UI.Hover)) g.FillPath(b, p);
+    if (cx > K / 2f) using (GraphicsPath p = UI.Round(new RectangleF(K / 2f, cy - th / 2, cx - K / 2f, th), th / 2)) using (SolidBrush b = new SolidBrush(UI.Acc)) g.FillPath(b, p);
+    using (SolidBrush sh = new SolidBrush(Color.FromArgb(70, 0, 0, 0))) g.FillEllipse(sh, cx - K / 2f, cy - K / 2f + UI.D(2), K, K);
+    using (SolidBrush b = new SolidBrush(Color.White)) g.FillEllipse(b, cx - K / 2f, cy - K / 2f, K, K);
   }
 }
 
-class Card : Panel {
+class Card : Panel {  // grouped-inset card with a faint glass sheen: lighter top edge, hairline border
   public Card() {
     SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
     BackColor = UI.Bg;
   }
   public T Add<T>(T c) where T : Control { c.BackColor = UI.Card; Controls.Add(c); return c; }
   protected override void OnPaint(PaintEventArgs e) {
-    e.Graphics.Clear(BackColor);
-    e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-    using (GraphicsPath p = UI.Round(new RectangleF(0.5f, 0.5f, Width - 2, Height - 2), UI.D(16)))
-    using (SolidBrush b = new SolidBrush(UI.Card)) using (Pen pn = new Pen(UI.Line)) { e.Graphics.FillPath(b, p); e.Graphics.DrawPath(pn, p); }
+    Graphics g = e.Graphics;
+    g.Clear(BackColor);
+    g.SmoothingMode = SmoothingMode.AntiAlias;
+    RectangleF r = new RectangleF(0.5f, 0.5f, Width - 2, Height - 2);
+    using (GraphicsPath p = UI.Round(r, UI.D(20))) {
+      using (SolidBrush b = new SolidBrush(UI.Card)) g.FillPath(b, p);
+      // Child controls paint the flat card colour, so the glass sheen is kept to the edges: a bright rim fading downward, plus a specular line along the top.
+      using (Pen spec = new Pen(Color.FromArgb(46, 255, 255, 255), 1)) g.DrawLine(spec, UI.D(20), 1.5f, Width - UI.D(20), 1.5f);
+      using (LinearGradientBrush rim = new LinearGradientBrush(new RectangleF(0, 0, Width, Height), Color.FromArgb(70, 255, 255, 255), Color.FromArgb(14, 255, 255, 255), 90f))
+      using (Pen pn = new Pen(rim, 1)) g.DrawPath(pn, p);
+    }
   }
 }
 
@@ -1189,7 +1246,7 @@ class MusicPage : Page {
   readonly Toggle music, pingpong;
   readonly Btn srcScreen, srcCover, calibrate, hotkeyBtn, resetBtn;
   readonly NumericUpDown stepsBox = new NumericUpDown { Minimum = BrightnessSteps.Min, Maximum = BrightnessSteps.Max };
-  readonly TrackBar delay = new TrackBar { Minimum = 0, Maximum = 500, TickFrequency = 100, SmallChange = 10, LargeChange = 50, AutoSize = false };
+  readonly Slider delay = new Slider { Minimum = 0, Maximum = 500 };
   readonly Label hSteps, hSource, hDelay, delayVal, calStatus, info, single, hHot;
   volatile bool calibrating;
 
@@ -1206,15 +1263,15 @@ class MusicPage : Page {
     srcCover.Click += delegate { hub.UseCover = true; hub.SaveSettings(); };
     hDelay = card.Add(UI.Label("SOUND DELAY (Bluetooth lag)", UI.H2, UI.Dim));
     delay.Value = Math.Max(0, Math.Min(500, hub.SoundDelayMs)); delay.BackColor = UI.Card;
-    delay.ValueChanged += delegate { hub.SoundDelayMs = delay.Value; delayVal.Text = delay.Value + " ms"; };
-    delay.MouseUp += delegate { hub.SaveSettings(); };
+    delay.Changed += delegate { hub.SoundDelayMs = delay.Value; delayVal.Text = delay.Value + " ms"; };
+    delay.Released += delegate { hub.SaveSettings(); };
     card.Controls.Add(delay);
     delayVal = card.Add(UI.Label(delay.Value + " ms", UI.Body, UI.Text));
     calibrate = card.Add(new Btn("Calibrate with mic"));
     calStatus = card.Add(UI.Wrap("Plays 3 clicks and listens with the laptop mic. Put the laptop near the speaker; keep the room quiet.", UI.Small, UI.Dim));
     calibrate.Click += delegate { Calibrate(); };
     hSteps = card.Add(UI.Label("BRIGHTNESS STEPS ON YOUR LAMP (music and screen)", UI.H2, UI.Dim));
-    stepsBox.Value = hub.Steps; card.Controls.Add(stepsBox);
+    stepsBox.Value = hub.Steps; stepsBox.BackColor = UI.Card2; stepsBox.ForeColor = UI.Text; stepsBox.BorderStyle = BorderStyle.None; card.Controls.Add(stepsBox);
     stepsBox.ValueChanged += delegate { hub.SetSteps((int)stepsBox.Value); };
     resetBtn = card.Add(new Btn("Reset to darkest"));
     resetBtn.Click += delegate { hub.ResetDarkest(); };
@@ -1258,7 +1315,7 @@ class MusicPage : Page {
     hSource.Location = new Point(x, y); y += UI.D(24);
     srcScreen.Location = new Point(x, y); srcCover.Location = new Point(srcScreen.Right + UI.D(8), y); y += UI.D(56);
     hDelay.Location = new Point(x, y); y += UI.D(24);
-    delay.SetBounds(x, y, UI.D(420), UI.D(40)); delayVal.Location = new Point(delay.Right + UI.D(12), y + UI.D(8));
+    delay.SetBounds(x, y, UI.D(420), UI.D(32)); delayVal.Location = new Point(delay.Right + UI.D(12), y + UI.D(8));
     calibrate.Location = new Point(delayVal.Right + UI.D(30), y);
     y += UI.D(44);
     calStatus.SetBounds(x, y, card.Width - 2 * x, UI.D(40)); y += UI.D(50);
@@ -1434,6 +1491,50 @@ class BoardsPage : Page {
 }
 
 // ======================= window + tray =======================
+class PhonePage : Page {
+  readonly RemoteServer remote;
+  readonly Card card = new Card();
+  readonly Toggle enabled = new Toggle("Control from my phone and widget");
+  readonly Label hLink, link, help;
+  readonly Btn copy = new Btn("Copy link");
+  string url = "";
+
+  public PhonePage(Hub hub, RemoteServer remote) : base(hub, "Phone", "Control the lamps from your iPhone: a web app today, a native app and widget in the ios folder.") {
+    this.remote = remote;
+    Controls.Add(card);
+    enabled.Checked = remote.Enabled;
+    enabled.Changed += delegate { remote.Enabled = enabled.Checked; };
+    card.Add(enabled);
+    hLink = card.Add(UI.Label("OPEN THIS LINK ON YOUR PHONE (SAME WI-FI)", UI.H2, UI.Dim));
+    link = card.Add(UI.Wrap("", UI.Bold, UI.Acc));
+    card.Add(copy);
+    copy.Click += delegate { if (url.Length > 0) { Clipboard.SetText(url); copy.Text = "Copied"; } };
+    help = card.Add(UI.Wrap("On iPhone: open the link in Safari, tap Share, then Add to Home Screen. The link holds a private key, so share it only with people you want controlling your lamps. The key stays on this PC.", UI.Small, UI.Dim));
+    Ready = true;
+  }
+
+  protected override void OnLayout(LayoutEventArgs e) {
+    base.OnLayout(e);
+    if (!Ready) return;
+    card.SetBounds(Padding.Left, Top0, Inner, UI.D(250));
+    int x = UI.D(24), y = UI.D(22);
+    enabled.Location = new Point(x, y); y += UI.D(54);
+    hLink.Location = new Point(x, y); y += UI.D(26);
+    link.SetBounds(x, y, card.Width - 2 * x, UI.D(48)); y += UI.D(52);
+    copy.Location = new Point(x, y); y += UI.D(52);
+    help.SetBounds(x, y, card.Width - 2 * x, UI.D(60));
+  }
+
+  public override void Tick() {
+    List<string> ips = RemoteServer.Addresses();
+    url = ips.Count > 0 ? remote.Link(ips[0]) : "";
+    link.Text = remote.Error != null ? remote.Error : url.Length > 0 ? url : "No network found. Connect this PC to your Wi-Fi.";
+    link.ForeColor = remote.Error != null ? UI.Warn : UI.Acc;
+    if (copy.Text == "Copied" && (DateTime.Now.Second % 4 == 0)) copy.Text = "Copy link";
+    copy.Enabled = url.Length > 0;
+  }
+}
+
 class MainForm : DarkForm {
   readonly Hub hub;
   readonly Panel side = new Panel { Dock = DockStyle.Left, BackColor = UI.Side };
@@ -1446,20 +1547,20 @@ class MainForm : DarkForm {
   readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 300 };
   bool told;
 
-  public MainForm(Hub hub) {
+  public MainForm(Hub hub, RemoteServer remote) {
     this.hub = hub;
     Text = "Lamp Sync"; StartPosition = FormStartPosition.CenterScreen;
     ClientSize = new Size(UI.D(1060), UI.D(720)); MinimumSize = new Size(UI.D(980), UI.D(700));
     musicPage = new MusicPage(hub);
-    pages = new Page[] { new LampsPage(hub), new ScreenPage(hub), musicPage, new BoardsPage(hub) };
-    string[] navNames = { "Lamps", "Screen area", "Music", "Boards" };
-    side.Width = UI.D(220);
+    pages = new Page[] { new LampsPage(hub), new ScreenPage(hub), musicPage, new BoardsPage(hub), new PhonePage(hub, remote) };
+    string[] navNames = { "Lamps", "Screen area", "Music", "Boards", "Phone" };
+    side.Width = UI.D(240);
     Label logo = UI.Label("Lamp Sync", UI.Big, UI.Text); logo.Location = new Point(UI.D(24), UI.D(26)); side.Controls.Add(logo);
     nav = new Btn[pages.Length];
     for (int i = 0; i < pages.Length; i++) {
       int k = i;
-      Btn b = nav[i] = new Btn(navNames[i]) { BackColor = UI.Side };
-      b.SetBounds(UI.D(14), UI.D(84) + i * UI.D(44), UI.D(192), UI.D(38));
+      Btn b = nav[i] = new Btn(navNames[i]) { BackColor = UI.Side, Nav = true };
+      b.SetBounds(UI.D(12), UI.D(84) + i * UI.D(42), UI.D(216), UI.D(38));
       b.Click += delegate { Show(k); };
       side.Controls.Add(b);
       content.Controls.Add(pages[i]);
@@ -1472,11 +1573,11 @@ class MainForm : DarkForm {
     side.Controls.Add(sync); side.Controls.Add(startup); side.Controls.Add(status);
     side.Layout += delegate {
       int h = side.ClientSize.Height;
-      status.SetBounds(UI.D(24), h - UI.D(70), UI.D(180), UI.D(52));
+      status.SetBounds(UI.D(24), h - UI.D(70), UI.D(210), UI.D(52));
       startup.Location = new Point(UI.D(22), status.Top - UI.D(40));
       sync.Location = new Point(UI.D(22), startup.Top - UI.D(36));
     };
-    side.Paint += delegate (object s, PaintEventArgs e) { using (Pen p = new Pen(UI.Line)) e.Graphics.DrawLine(p, side.Width - 1, 0, side.Width - 1, side.Height); };
+    side.Paint += delegate (object s, PaintEventArgs e) { using (Pen p = new Pen(Color.FromArgb(70, 255, 255, 255))) e.Graphics.DrawLine(p, side.Width - 1, 0, side.Width - 1, side.Height); };
     Controls.Add(content); Controls.Add(side);
     timer.Tick += delegate { Tick(); };
     Show(0);
@@ -1519,6 +1620,7 @@ class TrayApp : ApplicationContext {
   readonly Hub hub = new Hub();
   readonly NotifyIcon tray = new NotifyIcon();
   readonly MainForm form;
+  readonly RemoteServer remote;
   readonly ToolStripMenuItem syncItem;
   readonly System.Windows.Forms.Timer iconTimer = new System.Windows.Forms.Timer { Interval = 300 };
   int iconA = -3, iconB = -3;
@@ -1527,7 +1629,8 @@ class TrayApp : ApplicationContext {
   public TrayApp(EventWaitHandle show, bool openWindow) {
     using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) UI.Init(g.DpiX / 96f);
     if (StartsWithWindows()) SetStartup(true);  // older versions registered without --tray
-    form = new MainForm(hub);
+    remote = new RemoteServer(hub); remote.Start();
+    form = new MainForm(hub, remote);
     IntPtr h = form.Handle;  // create the window now so other threads can BeginInvoke on it
     form.Closed2 += delegate { tray.ShowBalloonTip(3000, "Lamp Sync is still running", "Screen sync keeps going. Quit from this tray icon.", ToolTipIcon.Info); };
 

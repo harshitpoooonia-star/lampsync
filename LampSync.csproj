@@ -11,6 +11,8 @@
   <ItemGroup>
     <Compile Include="LampSync.cs" />
     <Compile Include="Music\*.cs" />
+    <Compile Include="Remote\*.cs" />
+    <EmbeddedResource Include="web\*" LogicalName="web.%(Filename)%(Extension)" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Web.Extensions" />
