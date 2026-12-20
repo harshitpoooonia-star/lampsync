@@ -746,6 +746,7 @@ class Card : Panel {  // grouped-inset card with a faint glass sheen: lighter to
 
 class Orb : Control {  // a lamp, drawn: glowing in its colour, dark when off
   public int Button = -2;
+  public float Level = -1;   // 0..1 brightness drawn as a ring around the lamp (like an Activity ring); -1 = no ring
   public Orb() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true); }
   protected override void OnPaint(PaintEventArgs e) {
     Graphics g = e.Graphics;
@@ -758,7 +759,13 @@ class Orb : Control {  // a lamp, drawn: glowing in its colour, dark when off
       using (PathGradientBrush pb = new PathGradientBrush(glow) { CenterColor = Color.FromArgb(150, c), SurroundColors = new Color[] { Color.FromArgb(0, c) } })
         g.FillEllipse(pb, 0, 0, Width, Height);
     }
-    int m = Width / 5;
+    if (Level >= 0) {
+      float ring = UI.D(6), pad = UI.D(4);
+      RectangleF rr = new RectangleF(pad + ring / 2, pad + ring / 2, Width - 2 * pad - ring, Height - 2 * pad - ring);
+      using (Pen tr = new Pen(Color.FromArgb(60, 120, 120, 128), ring)) g.DrawEllipse(tr, rr);
+      if (lit) using (Pen pg = new Pen(c, ring) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawArc(pg, rr, -90, Math.Max(8f, Level * 360f));
+    }
+    int m = Width / 4;
     RectangleF cube = new RectangleF(m, m, Width - 2 * m, Height - 2 * m);
     using (GraphicsPath p = UI.Round(cube, UI.D(12))) {
       using (SolidBrush b = new SolidBrush(c)) g.FillPath(b, p);
@@ -1131,7 +1138,9 @@ class LampsPage : Page {
     for (int i = 0; i < 2; i++) {
       bool follows = hub.Single && i == 1;  // one IR LED: lamp b sees lamp a's commands
       int s = hub.Showing(follows ? 0 : i);
-      if (orbs[i].Button != s) { orbs[i].Button = s; orbs[i].Invalidate(); }
+      int lvSteps = st == null ? 0 : Math.Max(2, J.Int(st, "steps"));
+      float ring = lvSteps > 1 && J.Str(st, "mode") != "sync" ? J.Int(J.Lamp(st, i), "level") / (float)(lvSteps - 1) : -1;
+      if (orbs[i].Button != s || orbs[i].Level != ring) { orbs[i].Button = s; orbs[i].Level = ring; orbs[i].Invalidate(); }
       names[i].Text = n[i];
       List<Board> by = hub.DrivenBy(i);
       string what = s >= 0 ? "Showing " + Lamp.NameOf(s) : s == -1 ? "Off" : "No live data";
