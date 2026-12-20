@@ -49,8 +49,10 @@ class RemoteServer {
           if (u.Address.AddressFamily == AddressFamily.InterNetwork && !u.Address.ToString().StartsWith("169.254")) l.Add(u.Address.ToString());
       }
     } catch { }
+    l.Sort(delegate (string x, string y) { return Rank(x).CompareTo(Rank(y)); });  // 192.168.x first, then 10.x, then the rest
     return l;
   }
+  static int Rank(string ip) { return ip.StartsWith("192.168.") ? 0 : ip.StartsWith("10.") ? 1 : 2; }
   public string Link(string ip) { return "http://" + ip + ":" + Port + "/?k=" + Key; }
 
   void Accept() {

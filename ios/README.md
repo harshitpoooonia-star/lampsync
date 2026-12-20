@@ -6,7 +6,7 @@ The system tab bar, toolbar and buttons are Liquid Glass automatically when buil
 **No Mac? Use the web app instead.** Open the link from the PC app's Phone page in Safari, then Share > Add to Home Screen. It has the same controls and the same look.
 The widget below needs the native app, and the native app needs a Mac with Xcode 26.
 
-## Build (Mac, Xcode 26)
+## Build (Mac, Xcode 26, iPhone on iOS 26)
 1. `brew install xcodegen && cd ios && xcodegen generate`
 2. Open `LampSync.xcodeproj`, set your Team on both targets, change the bundle id prefix and the App Group (`group.com.example.lampsync`, in `project.yml`, both entitlements and `Shared/LampAPI.swift`).
 3. Run on your iPhone. In the PC app open **Phone**, copy the link, paste it on the app's **PC** tab, tap Pair.

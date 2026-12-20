@@ -1518,7 +1518,7 @@ class PhonePage : Page {
     link = card.Add(UI.Wrap("", UI.Bold, UI.Acc));
     card.Add(copy);
     copy.Click += delegate { if (url.Length > 0) { Clipboard.SetText(url); copy.Text = "Copied"; } };
-    help = card.Add(UI.Wrap("On iPhone: open the link in Safari, tap Share, then Add to Home Screen. The link holds a private key, so share it only with people you want controlling your lamps. The key stays on this PC.", UI.Small, UI.Dim));
+    help = card.Add(UI.Wrap("On iPhone: open the link in Safari, tap Share, then Add to Home Screen. The link holds a private key, so share it only with people you want controlling your lamps. The key stays on this PC. The first time, Windows asks to allow Lamp Sync on private networks: choose Allow.", UI.Small, UI.Dim));
     Ready = true;
   }
 
