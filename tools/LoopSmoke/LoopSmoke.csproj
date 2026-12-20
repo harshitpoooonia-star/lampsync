@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net48</TargetFramework><LangVersion>latest</LangVersion></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\Music\LoopbackSource.cs;..\..\Music\BandEnergy.cs;..\..\Music\BeatTracker.cs;..\..\Music\AudioFrame.cs;..\..\Music\SystemVolume.cs" />
+    <PackageReference Include="NAudio" Version="2.2.1" />
+  </ItemGroup>
+</Project>
