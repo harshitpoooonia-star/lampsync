@@ -5,7 +5,7 @@ Screen and music sync for two bedside RGB lamps, driven by ESP32 boards that fir
 | Part | Where | Notes |
 |---|---|---|
 | Windows app | `LampSync.cs`, `Music/` | WinForms, redesigned in Apple's iOS dark style: iOS switches and sliders, pill buttons, glass-edged cards |
-| Phone control server | `Remote/` | Built into the Windows app, port 8765, no admin rights. Needs the access key shown on the app's **Phone** page |
+| Phone control server | `Remote/` | Built into the Windows app, port 8780, no admin rights. Devices must ask for access and be approved on the PC (Devices page); see `docs/access-control.md` |
 | iPhone web app | `web/` | Opens from the Phone page link; Share > Add to Home Screen. Liquid Glass tab bar, iOS controls |
 | iPhone app + widget | `ios/` | SwiftUI, interactive Home/Lock Screen widget. Needs a Mac with Xcode 26 to build |
 

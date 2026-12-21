@@ -29,10 +29,25 @@ static class Program {
     using (EventWaitHandle show = new EventWaitHandle(false, EventResetMode.AutoReset, "LampSyncShow")) {
       if (!first) { show.Set(); return; }  // already running: bring its window up
       SetProcessDPIAware();
+      AppDomain.CurrentDomain.UnhandledException += delegate (object o, UnhandledExceptionEventArgs e) { Crash.Log("unhandled", e.ExceptionObject as Exception); };
+      Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);   // a bad click is logged, not fatal
+      Application.ThreadException += delegate (object o, ThreadExceptionEventArgs e) { Crash.Log("window", e.Exception); };
       Application.EnableVisualStyles();
       Application.SetCompatibleTextRenderingDefault(false);
       Application.Run(new TrayApp(show, Array.IndexOf(args, "--tray") < 0));
     }
+  }
+}
+
+// What went wrong, for the next person to look at: %APPDATA%\LampSync\crash.log (kept under 200 KB).
+static class Crash {
+  static readonly string LogPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LampSync", "crash.log");
+  public static void Log(string where, Exception ex) {
+    try {
+      Directory.CreateDirectory(Path.GetDirectoryName(LogPath));
+      if (File.Exists(LogPath) && new FileInfo(LogPath).Length > 200000) File.Delete(LogPath);
+      File.AppendAllText(LogPath, DateTime.Now.ToString("s") + " " + where + "\r\n" + (ex == null ? "(no details)" : ex.ToString()) + "\r\n\r\n");
+    } catch { }
   }
 }
 
@@ -198,6 +213,7 @@ class Board {
   public string Ip, Id = "", Drives = "ab";
   public int V = 1;
   public DateTime Seen;
+  public bool Locked, Foreign, Probing;   // Locked: takes commands from approved devices only. Foreign: locked with a key this laptop doesn't have.
   public Dictionary<string, object> State;  // last /state, null until fetched (v1 boards have fewer fields)
   public string Label { get { return "Board " + (Id.Length > 0 ? Id : Ip); } }
   public string Url { get { return "http://" + Ip; } }
@@ -251,10 +267,16 @@ static class J {
 
 class Hub {
   public const int Port = 4210, HelloPort = 4211;
+  static volatile string adminKey;   // this laptop's key on the boards; set once the access store is open
   readonly ScreenSampler[] samplers = { new ScreenSampler(), new ScreenSampler() };
   readonly UdpClient tx = new UdpClient();
-  readonly Dictionary<string, Board> boards = new Dictionary<string, Board>();
+  readonly Dictionary<string, Board> boards = new Dictionary<string, Board>();   // by address
+  readonly Dictionary<string, string[]> known = new Dictionary<string, string[]>();   // board id -> { address, last seen (unix s) }: boards that have been here, kept across runs
   readonly string settingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LampSync", "tray.txt");
+  readonly object saveLock = new object();
+  DateTime lastSweep = DateTime.MinValue;
+  int fruitlessSweeps;
+  volatile bool sweeping;
 
   public volatile bool SyncOn = true, Single = false, Running = true;
   public RectangleF[] Regions = { new RectangleF(0, 0, 0.5f, 1), new RectangleF(0.5f, 0, 0.5f, 1) };  // screen fractions, lamp a / b
@@ -266,7 +288,21 @@ class Hub {
   public volatile int SoundDelayMs = 0;
   public string Hotkey = "Ctrl+Alt+L";
   public MusicEngine Music;
+  // voice control and loud-sound reaction (see Listen/): off until the user turns them on
+  public volatile bool VoiceOn, LoudOn, LoudToggle = true;
+  public volatile int LoudSens = 50;
+  public string MicId = "";
+  public ListenEngine Ears;
+  public AccessStore Access;
   readonly Color[] lastScreen = { Color.White, Color.White };
+
+  // The admin key rides on every call to a board; boards that haven't been locked ignore it.
+  public void UseAccess(AccessStore a) { Access = a; adminKey = a.AdminKey; }
+  public static string QS(string query) {
+    string k = adminKey;
+    if (k != null) query = query.Length > 0 ? query + "&k=" + k : "k=" + k;
+    return query.Length > 0 ? "?" + query : "";
+  }
 
   public void SetMusic(bool on) {
     MusicOn = on;
@@ -275,6 +311,13 @@ class Hub {
       else if (Music != null) Music.Stop();
     } catch (Exception ex) { Error = "Music: " + ex.Message; MusicOn = false; }
     SaveSettings();
+  }
+
+  // Start, change or stop the microphone features to match VoiceOn / LoudOn (slow: runs in the background).
+  public void ApplyListen() {
+    SaveSettings();
+    if (Ears == null) { if (!VoiceOn && !LoudOn) return; Ears = new ListenEngine(this); }
+    Ears.Apply();
   }
 
   // Colour the screen area of this lamp calls for; the last real colour while the screen is black or sync is off.
@@ -328,18 +371,18 @@ class Hub {
   public void SetSteps(int n) { Steps = BrightnessSteps.Clamp(n); SaveSettings(); Cmd("steps=" + Steps); }   // board recalibrates to its darkest level
   public void ResetDarkest() { Cmd("calib=1"); }
 
-  // Unicast to boards that said hello; until one has, there is nobody to send to.
+  // Unicast to boards that are here; until one is, there is nobody to send to.
   public void SendUdp(string msg) {
+    string key = adminKey;
+    if (key != null) msg = "k=" + key + " " + msg;   // a locked board drops lines without a valid key
     byte[] data = Encoding.ASCII.GetBytes(msg);
-    List<Board> live = Live();
-    List<IPAddress> targets = new List<IPAddress>();
-    foreach (Board b in live) targets.Add(IPAddress.Parse(b.Ip));
-    foreach (IPAddress ip in targets) {
-      try { tx.Send(data, data.Length, new IPEndPoint(ip, Port)); } catch (Exception ex) { Error = ex.Message; }
+    foreach (Board b in Live()) {
+      try { tx.Send(data, data.Length, new IPEndPoint(IPAddress.Parse(b.Ip), Port)); } catch (Exception ex) { Error = ex.Message; }
     }
   }
 
   // ---- discovery ----
+  // A board is here when it said hello in the last 10 s, or answered an HTTP call in that time (hello broadcasts don't always get through).
   public List<Board> Live() {
     List<Board> l = new List<Board>();
     lock (boards) foreach (Board b in boards.Values) if ((DateTime.Now - b.Seen).TotalSeconds < 10) l.Add(b);
@@ -347,54 +390,168 @@ class Hub {
     return l;
   }
 
-  void Listen() {
-    UdpClient rx;
-    try {
-      rx = new UdpClient();
-      rx.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-      rx.Client.Bind(new IPEndPoint(IPAddress.Any, HelloPort));
-    } catch (Exception ex) { Error = "Can't listen for boards: " + ex.Message; return; }
-    while (Running) {
-      try {
-        IPEndPoint ep = null;
-        string s = Encoding.ASCII.GetString(rx.Receive(ref ep));
-        if (!s.StartsWith("hello")) continue;
-        string ip = ep.Address.ToString();
-        lock (boards) {
-          Board b;
-          if (!boards.TryGetValue(ip, out b)) { b = new Board { Ip = ip }; boards[ip] = b; }
-          b.Seen = DateTime.Now;
-          foreach (string tok in s.Split(' ')) {  // "hello id=7F3A v=2 drives=ab" (v1: "hello ip=.. drives=ab")
-            int eq = tok.IndexOf('='); if (eq < 0) continue;
-            string k = tok.Substring(0, eq), v = tok.Substring(eq + 1);
-            if (k == "id") b.Id = v; else if (k == "v") int.TryParse(v, out b.V); else if (k == "drives") b.Drives = v;
-          }
-        }
-      } catch { System.Threading.Thread.Sleep(500); }
+  // Ids of boards that have been here before but aren't answering now.
+  public List<string> Missing() {
+    List<string> ids = new List<string>();
+    HashSet<string> live = new HashSet<string>();
+    foreach (Board b in Live()) live.Add(b.Id);
+    lock (boards) foreach (string id in known.Keys) if (!live.Contains(id)) ids.Add(id);
+    return ids;
+  }
+
+  public void Forget(string id) { lock (boards) known.Remove(id); SaveSettings(); }
+
+  // Remember (or update) a board: one entry per board id, at its newest address.
+  Board Touch(string ip, string id) {
+    lock (boards) {
+      if (id.Length > 0) {
+        List<string> stale = new List<string>();
+        foreach (KeyValuePair<string, Board> kv in boards) if (kv.Key != ip && kv.Value.Id == id) stale.Add(kv.Key);   // the board moved (router restart): drop its old address
+        foreach (string s in stale) boards.Remove(s);
+      }
+      Board b;
+      if (!boards.TryGetValue(ip, out b)) { b = new Board { Ip = ip }; boards[ip] = b; }
+      if (id.Length > 0) b.Id = id;
+      b.Seen = DateTime.Now;
+      return b;
     }
   }
 
-  void Poll() {  // board details for the UI: names, WiFi, mode, what each lamp shows
+  void Remember(Board b) {
+    if (b.Id.Length == 0) return;
+    bool save = false;
+    lock (boards) {
+      string[] old;
+      string now = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+      if (!known.TryGetValue(b.Id, out old) || old[0] != b.Ip) save = true;
+      known[b.Id] = new[] { b.Ip, now };
+    }
+    if (save) SaveSettings();
+  }
+
+  void Listen() {   // hello packets: "hello id=7F3A v=3 drives=ab locked=1" (v1: "hello ip=.. drives=ab")
     while (Running) {
-      foreach (Board b in Live()) {
-        try {
-          Dictionary<string, object> d = J.Parse(J.Http(b.Url + "/state", null, 1500)); lock (boards) b.State = d;
-          int bs = J.Int(d, "steps"); if (bs > 0 && bs != Steps) CmdTo(b, "steps=" + Steps);   // this app is the source of truth
-        } catch { }
+      UdpClient rx = null;
+      try {
+        rx = new UdpClient();
+        rx.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+        rx.Client.Bind(new IPEndPoint(IPAddress.Any, HelloPort));
+        rx.Client.ReceiveTimeout = 8000;
+        DateTime lastRx = DateTime.Now;
+        while (Running) {
+          try {
+            IPEndPoint ep = null;
+            string s = Encoding.ASCII.GetString(rx.Receive(ref ep));
+            lastRx = DateTime.Now;
+            if (!s.StartsWith("hello")) continue;
+            Hello(s, ep.Address.ToString());
+          } catch (SocketException ex) {
+            if (ex.SocketErrorCode == SocketError.TimedOut) {   // quiet: fine, unless boards answer over HTTP and we still hear nothing (the socket died with a network change)
+              if ((DateTime.Now - lastRx).TotalSeconds > 30 && Live().Count > 0) break;
+              continue;
+            }
+            if (ex.SocketErrorCode == SocketError.ConnectionReset) continue;   // Windows reports a stale ICMP error on UDP: harmless
+            break;
+          }
+        }
+      } catch (Exception ex) { Error = "Can't listen for boards: " + ex.Message; }
+      finally { if (rx != null) try { rx.Close(); } catch { } }
+      for (int i = 0; i < 30 && Running; i++) System.Threading.Thread.Sleep(100);   // then bind again
+    }
+  }
+
+  void Hello(string s, string ip) {
+    string id = "", drives = null; int v = 1; bool locked = false;
+    foreach (string tok in s.Split(' ')) {
+      int eq = tok.IndexOf('='); if (eq < 0) continue;
+      string k = tok.Substring(0, eq), val = tok.Substring(eq + 1);
+      if (k == "id") id = val; else if (k == "v") int.TryParse(val, out v); else if (k == "drives") drives = val; else if (k == "locked") locked = val == "1";
+    }
+    Board b = Touch(ip, id);
+    lock (boards) { b.V = v; if (drives != null) b.Drives = drives; b.Locked = locked; }
+    Remember(b);
+  }
+
+  // Details for the UI (names, WiFi, mode, what each lamp shows), and a second way to know a board is there.
+  bool Refresh(Board b) {
+    try {
+      Dictionary<string, object> d = J.Parse(J.Http(b.Url + "/state" + QS(""), null, 1500));
+      if (d == null) return false;
+      string id = J.Str(d, "id");
+      lock (boards) {
+        b.State = d; b.Seen = DateTime.Now;
+        if (id.Length > 0) b.Id = id;
+        int v = J.Int(d, "v"); if (v > 0) b.V = v;
+        string dr = J.Str(d, "drives"); if (dr.Length > 0) b.Drives = dr;
+        b.Locked = J.Bool(d, "locked");
+        b.Foreign = b.Locked && J.Get(d, "lamps") == null;   // locked, and it doesn't accept this laptop's key
       }
+      Remember(b);
+      int bs = J.Int(d, "steps"); if (bs > 0 && bs != Steps) CmdTo(b, "steps=" + Steps);   // this app is the source of truth
+      return true;
+    } catch { return false; }
+  }
+
+  void Poll() {
+    int round = 0;
+    while (Running) {
+      try {
+        foreach (Board b in Live()) Refresh(b);
+        if (round++ % 4 == 0) {   // every ~6 s: boards that went quiet but may still answer, and a search if some are missing
+          List<Board> quiet;
+          lock (boards) quiet = new List<Board>(boards.Values);
+          foreach (Board b in quiet) {
+            Board bb = b;
+            if ((DateTime.Now - bb.Seen).TotalSeconds >= 10 && !bb.Probing) { bb.Probing = true; ThreadPool.QueueUserWorkItem(delegate { try { Refresh(bb); } finally { bb.Probing = false; } }); }
+          }
+          MaybeSweep();
+        }
+      } catch { }
       System.Threading.Thread.Sleep(1500);
     }
   }
 
+  // Ask every address on this subnet when a known board is missing (or none was ever found); waits longer after each fruitless try.
+  void MaybeSweep() {
+    if (sweeping) return;
+    int live = Live().Count, missing = Missing().Count;
+    if (live > 0 && missing == 0) { fruitlessSweeps = 0; return; }
+    double wait = Math.Min(300, 15 * Math.Pow(2, fruitlessSweeps));
+    if ((DateTime.Now - lastSweep).TotalSeconds < wait) return;
+    lastSweep = DateTime.Now; sweeping = true;
+    ThreadPool.QueueUserWorkItem(delegate {
+      try {
+        int before = Live().Count;
+        Dictionary<string, Dictionary<string, object>> found = BoardFinder.Sweep(QS, delegate { return Running; });
+        foreach (KeyValuePair<string, Dictionary<string, object>> kv in found) {
+          Board b = Touch(kv.Key, J.Str(kv.Value, "id"));
+          Refresh(b);
+        }
+        fruitlessSweeps = Live().Count > before ? 0 : fruitlessSweeps + 1;
+      } catch { fruitlessSweeps++; }
+      finally { sweeping = false; }
+    });
+  }
+
   // ---- commands ----
   public void Cmd(string query) {  // lamp control: every board gets it (idempotent, so peer forwarding doubling up is harmless)
-    foreach (Board b in Live()) { Board bb = b; ThreadPool.QueueUserWorkItem(delegate { try { J.Http(bb.Url + "/cmd?" + query, null, 2000); } catch { } }); }
+    foreach (Board b in Live()) CmdTo(b, query);
   }
-  public void Config(Board b, string query) { ThreadPool.QueueUserWorkItem(delegate { try { J.Http(b.Url + "/config?" + query, null, 2000); } catch { } }); }
+  public void Config(Board b, string query) { ThreadPool.QueueUserWorkItem(delegate { try { J.Http(b.Url + "/config" + QS(query), null, 2000); } catch { } }); }
   public void ConfigAll(string query) { foreach (Board b in Live()) Config(b, query); }
-  public void CmdTo(Board b, string query) { ThreadPool.QueueUserWorkItem(delegate { try { J.Http(b.Url + "/cmd?" + query, null, 2000); } catch { } }); }   // steps/calib are lamp commands: /config ignores them
+  public void CmdTo(Board b, string query) { ThreadPool.QueueUserWorkItem(delegate { try { J.Http(b.Url + "/cmd" + QS(query), null, 2000); } catch { } }); }   // steps/calib are lamp commands: /config ignores them
 
-  public Dictionary<string, object> AnyState() { foreach (Board b in Live()) if (b.State != null) return b.State; return null; }
+  // Everything on, in screen mode: what "Screen sync" and the Screen button mean. (A lamp left switched off, say by a phone, would otherwise stay dark.)
+  public void SyncMode() { Cmd("mode=sync&lamp=both&power=1"); }
+
+  // A lamp that is dark although the board thinks it is on missed an IR command: off, then on again puts the lamp and board back in step.
+  public void Wake(int lamp) {
+    string l = "lamp=" + (lamp < 0 ? "both" : "ab"[lamp].ToString());
+    Cmd(l + "&power=0");
+    ThreadPool.QueueUserWorkItem(delegate { System.Threading.Thread.Sleep(900); Cmd(l + "&power=1"); });
+  }
+
+  public Dictionary<string, object> AnyState() { foreach (Board b in Live()) if (b.State != null && J.Get(b.State, "lamps") != null) return b.State; return null; }
 
   public string[] Names() {
     object[] n = J.Get(AnyState(), "names") as object[];
@@ -417,10 +574,17 @@ class Hub {
     return s == -2 ? -2 : s;
   }
 
+  // Is this lamp switched off (power flag false) on the board that drives it? null = no board has said.
+  public bool? PowerOff(int lamp) {
+    foreach (Board b in DrivenBy(lamp)) { Dictionary<string, object> l = J.Lamp(b.State, lamp); if (l != null) return !J.Bool(l, "power"); }
+    Dictionary<string, object> any = J.Lamp(AnyState(), lamp);
+    return any == null ? (bool?)null : !J.Bool(any, "power");
+  }
+
   // ---- board WiFi over HTTP ----
   public static List<Net> ScanBoard(Board b) {
     for (int k = 0; k < 20; k++) {
-      Dictionary<string, object> d = J.Parse(J.Http(b.Url + "/scan", null, 4000));
+      Dictionary<string, object> d = J.Parse(J.Http(b.Url + "/scan" + QS(""), null, 4000));
       if (d != null && d.ContainsKey("nets")) return Net.From(d["nets"]);
       System.Threading.Thread.Sleep(700);
     }
@@ -428,14 +592,14 @@ class Hub {
   }
 
   public static Result ConnectBoard(Board b, string ssid, string pass) {
-    J.Http(b.Url + "/wifi", "ssid=" + J.Q(ssid) + "&pass=" + J.Q(pass), 4000);  // throws with the board's reason if it refuses
+    J.Http(b.Url + "/wifi" + QS(""), "ssid=" + J.Q(ssid) + "&pass=" + J.Q(pass), 4000);  // throws with the board's reason if it refuses
     // The board drops off this network while it tries the new one (up to 15 s): silence means "still trying", not success.
     DateTime end = DateTime.Now.AddSeconds(32);
     bool silent = false;
     while (DateTime.Now < end) {
       System.Threading.Thread.Sleep(1000);
       Dictionary<string, object> d;
-      try { d = J.Parse(J.Http(b.Url + "/wifistatus", null, 1500)); } catch { silent = true; continue; }
+      try { d = J.Parse(J.Http(b.Url + "/wifistatus" + QS(""), null, 1500)); } catch { silent = true; continue; }
       string r = J.Str(d, "result");
       if (r.StartsWith("ok")) return new Result(true, "Connected to " + ssid + ".");
       if (r == "fail") return new Result(false, "Couldn't connect to " + ssid + ". Check the password, and that it's a 2.4 GHz network. The board is back on its old network.");
@@ -454,6 +618,16 @@ class Hub {
         if (line == "music=1") MusicOn = true;
         if (line == "pingpong=1") PingPong = true;
         if (line == "cover=1") UseCover = true;
+        if (line == "voice=1") VoiceOn = true;
+        if (line == "loud=1") LoudOn = true;
+        if (line == "loudmode=colour") LoudToggle = false;
+        if (line.StartsWith("loudsens=")) { int n; if (int.TryParse(line.Substring(9), out n)) LoudSens = Math.Max(0, Math.Min(100, n)); }
+        if (line.StartsWith("mic=")) MicId = line.Substring(4);
+        if (line.StartsWith("board=")) {   // board=ID,ADDRESS,LASTSEEN: forget boards unseen for two weeks
+          string[] p = line.Substring(6).Split(',');
+          long t;
+          if (p.Length == 3 && p[0].Length > 0 && long.TryParse(p[2], out t) && DateTimeOffset.UtcNow.ToUnixTimeSeconds() - t < 14 * 86400) known[p[0]] = new[] { p[1], p[2] };
+        }
         if (line.StartsWith("steps=")) { int n; if (int.TryParse(line.Substring(6), out n)) Steps = BrightnessSteps.Clamp(n); }
         if (line.StartsWith("delay=")) { int d; if (int.TryParse(line.Substring(6), out d)) SoundDelayMs = Math.Max(0, Math.Min(500, d)); }
         if (line.StartsWith("hotkey=") && line.Length > 7) Hotkey = line.Substring(7);
@@ -469,14 +643,18 @@ class Hub {
   }
 
   public void SaveSettings() {
-    try {
+    lock (saveLock) try {
       Directory.CreateDirectory(Path.GetDirectoryName(settingsPath));
-      List<string> lines = new List<string> { "sync=" + (SyncOn ? 1 : 0), "single=" + (Single ? 1 : 0), "music=" + (MusicOn ? 1 : 0), "pingpong=" + (PingPong ? 1 : 0), "cover=" + (UseCover ? 1 : 0), "delay=" + SoundDelayMs, "hotkey=" + Hotkey, "steps=" + Steps };
+      List<string> lines = new List<string> { "sync=" + (SyncOn ? 1 : 0), "single=" + (Single ? 1 : 0), "music=" + (MusicOn ? 1 : 0), "pingpong=" + (PingPong ? 1 : 0), "cover=" + (UseCover ? 1 : 0), "delay=" + SoundDelayMs, "hotkey=" + Hotkey, "steps=" + Steps,
+        "voice=" + (VoiceOn ? 1 : 0), "loud=" + (LoudOn ? 1 : 0), "loudmode=" + (LoudToggle ? "toggle" : "colour"), "loudsens=" + LoudSens, "mic=" + MicId };
+      lock (boards) foreach (KeyValuePair<string, string[]> kv in known) lines.Add("board=" + kv.Key + "," + kv.Value[0] + "," + kv.Value[1]);
       for (int i = 0; i < 2; i++) {
         RectangleF r = Regions[i];
         lines.Add((i == 0 ? "ra=" : "rb=") + string.Join(",", new string[] { F(r.X), F(r.Y), F(r.Width), F(r.Height) }));
       }
-      File.WriteAllLines(settingsPath, lines.ToArray());
+      string tmp = settingsPath + ".tmp";
+      File.WriteAllLines(tmp, lines.ToArray());
+      if (File.Exists(settingsPath)) File.Replace(tmp, settingsPath, null); else File.Move(tmp, settingsPath);   // a crash mid-write can't leave half a file
     } catch { }
   }
   static string F(float v) { return v.ToString("0.###", CultureInfo.InvariantCulture); }
@@ -1035,7 +1213,7 @@ class LampsPage : Page {
   readonly Card[] cards = new Card[2];
   readonly Orb[] orbs = new Orb[2];
   readonly Label[] names = new Label[2], infos = new Label[2];
-  readonly Btn[] power = new Btn[2];
+  readonly Btn[] power = new Btn[2], wakes = new Btn[2];
   readonly Card controls = new Card();
   readonly List<Btn> modeBtns = new List<Btn>(), targetBtns = new List<Btn>(), swatches = new List<Btn>(), fxBtns = new List<Btn>(), levelBtns = new List<Btn>();
   readonly Label hModes, hColour, hFx, hLevel, levelHint;
@@ -1055,6 +1233,8 @@ class LampsPage : Page {
       infos[i] = c.Add(UI.Wrap("", UI.Small, UI.Dim));
       Btn id = c.Add(new Btn("Identify")), ren = c.Add(new Btn("Rename"));
       power[i] = c.Add(new Btn("Turn off"));
+      wakes[i] = c.Add(new Btn("Wake")); wakes[i].Size = new Size(UI.D(70), UI.D(28));   // lamp dark although the app says on: off, then on again
+      wakes[i].Click += delegate { hub.Wake(k); };
       id.Click += delegate { hub.Cmd("identify=" + "ab"[k]); };
       ren.Click += delegate {
         string n = Prompt.Ask(FindForm(), "Rename lamp", hub.Names()[k]);
@@ -1070,8 +1250,8 @@ class LampsPage : Page {
       string key = m[0];
       Btn b = controls.Add(new Btn(m[1]));
       b.Click += delegate {
-        hub.Cmd("mode=" + key);
-        if (key == "sync" && !hub.SyncOn) { hub.SyncOn = true; hub.SaveSettings(); }
+        if (key == "sync") { hub.SyncMode(); if (!hub.SyncOn) { hub.SyncOn = true; hub.SaveSettings(); } }
+        else hub.Cmd("mode=" + key);
       };
       modeBtns.Add(b);
     }
@@ -1094,7 +1274,7 @@ class LampsPage : Page {
 
   string LampArg() { return "lamp=" + (target == 2 ? "both" : "ab"[target].ToString()); }
 
-  bool LampPower(int i) { Dictionary<string, object> l = J.Lamp(hub.AnyState(), i); return l == null || J.Bool(l, "power"); }
+  bool LampPower(int i) { return hub.PowerOff(i) != true; }
 
   protected override void OnLayout(LayoutEventArgs e) {
     base.OnLayout(e);
@@ -1109,6 +1289,7 @@ class LampsPage : Page {
       infos[i].SetBounds(pad + orb + UI.D(8), pad + UI.D(40), cw - orb - pad * 2 - UI.D(8), UI.D(44));
       int bx = pad;
       foreach (Control b in (Control[])c.Tag) { b.Location = new Point(bx, ch - pad - b.Height); bx = b.Right + UI.D(8); }
+      wakes[i].Location = new Point(cw - pad - wakes[i].Width, pad - UI.D(2));
     }
     y += ch + gap;
     controls.SetBounds(x, y, w, UI.D(292));
@@ -1143,9 +1324,11 @@ class LampsPage : Page {
       if (orbs[i].Button != s || orbs[i].Level != ring) { orbs[i].Button = s; orbs[i].Level = ring; orbs[i].Invalidate(); }
       names[i].Text = n[i];
       List<Board> by = hub.DrivenBy(i);
-      string what = s >= 0 ? "Showing " + Lamp.NameOf(s) : s == -1 ? "Off" : "No live data";
+      bool? offFlag = hub.PowerOff(follows ? 0 : i);
+      string what = offFlag == true ? "Switched off. Press Turn on." : s >= 0 ? "Showing " + Lamp.NameOf(s) : s == -1 ? "Dark" : "No live data";
+      List<string> missing = hub.Missing();
       string who = follows ? "Follows " + n[0] + " (same IR LED)"
-        : by.Count == 0 ? "No board drives this lamp yet: set it on the Boards page."
+        : by.Count == 0 ? (missing.Count > 0 ? "Board " + string.Join(" and ", missing.ToArray()) + " isn't answering. Looking for it…" : "No board drives this lamp yet: set it on the Boards page.")
         : "Driven by " + string.Join(", ", by.ConvertAll(delegate (Board b) { return b.Label; }).ToArray());
       infos[i].Text = what + "\n" + who;
       power[i].Text = LampPower(i) ? "Turn off" : "Turn on";
@@ -1302,7 +1485,7 @@ class MusicPage : Page {
     calibrating = true; calibrate.Enabled = false; calStatus.ForeColor = UI.Dim; calStatus.Text = "Listening… (about 5 seconds)";
     System.Threading.ThreadPool.QueueUserWorkItem(delegate {
       double ms = double.NaN; string err = null;
-      try { ms = DelayCalibrator.Measure(); } catch (Exception ex) { err = ex.Message; }
+      try { ms = DelayCalibrator.Measure(hub.MicId); } catch (Exception ex) { err = ex.Message; }
       try {
         BeginInvoke((MethodInvoker)delegate {
           calibrating = false; calibrate.Enabled = true;
@@ -1502,36 +1685,39 @@ class BoardsPage : Page {
 // ======================= window + tray =======================
 class PhonePage : Page {
   readonly RemoteServer remote;
+  readonly AccessStore access;
   readonly Card card = new Card();
-  readonly Toggle enabled = new Toggle("Control from my phone and widget");
-  readonly Label hLink, link, help;
+  readonly Toggle enabled = new Toggle("Let other devices ask for access");
+  readonly Label hLink, link, help, count;
   readonly Btn copy = new Btn("Copy link");
   string url = "";
 
-  public PhonePage(Hub hub, RemoteServer remote) : base(hub, "Phone", "Control the lamps from your iPhone: a web app today, a native app and widget in the ios folder.") {
-    this.remote = remote;
+  public PhonePage(Hub hub, RemoteServer remote, AccessStore access) : base(hub, "Phone", "Control the lamps from a phone or another PC. This laptop stays in charge: every device is approved on the Devices page.") {
+    this.remote = remote; this.access = access;
     Controls.Add(card);
     enabled.Checked = remote.Enabled;
     enabled.Changed += delegate { remote.Enabled = enabled.Checked; };
     card.Add(enabled);
-    hLink = card.Add(UI.Label("OPEN THIS LINK ON YOUR PHONE (SAME WI-FI)", UI.H2, UI.Dim));
+    hLink = card.Add(UI.Label("OPEN THIS ON THE PHONE (SAME WI-FI)", UI.H2, UI.Dim));
     link = card.Add(UI.Wrap("", UI.Bold, UI.Acc));
     card.Add(copy);
     copy.Click += delegate { if (url.Length > 0) { Clipboard.SetText(url); copy.Text = "Copied"; } };
-    help = card.Add(UI.Wrap("On iPhone: open the link in Safari, tap Share, then Add to Home Screen. The link holds a private key, so share it only with people you want controlling your lamps. The key stays on this PC. The first time, Windows asks to allow Lamp Sync on private networks: choose Allow.", UI.Small, UI.Dim));
+    count = card.Add(UI.Wrap("", UI.Body, UI.Text));
+    help = card.Add(UI.Wrap("On the phone, open the link, type a name and tap Ask for access. A 4-digit code appears there and on the Devices page here: approve only if they match. Nobody gets in from the link alone. On iPhone you can then tap Share, Add to Home Screen. The first time, Windows asks to allow Lamp Sync on private networks: choose Allow.", UI.Small, UI.Dim));
     Ready = true;
   }
 
   protected override void OnLayout(LayoutEventArgs e) {
     base.OnLayout(e);
     if (!Ready) return;
-    card.SetBounds(Padding.Left, Top0, Inner, UI.D(250));
+    card.SetBounds(Padding.Left, Top0, Inner, UI.D(310));
     int x = UI.D(24), y = UI.D(22);
     enabled.Location = new Point(x, y); y += UI.D(54);
     hLink.Location = new Point(x, y); y += UI.D(26);
-    link.SetBounds(x, y, card.Width - 2 * x, UI.D(48)); y += UI.D(52);
+    link.SetBounds(x, y, card.Width - 2 * x, UI.D(30)); y += UI.D(36);
     copy.Location = new Point(x, y); y += UI.D(52);
-    help.SetBounds(x, y, card.Width - 2 * x, UI.D(60));
+    count.SetBounds(x, y, card.Width - 2 * x, UI.D(28)); y += UI.D(34);
+    help.SetBounds(x, y, card.Width - 2 * x, UI.D(80));
   }
 
   public override void Tick() {
@@ -1541,6 +1727,9 @@ class PhonePage : Page {
     link.ForeColor = remote.Error != null ? UI.Warn : UI.Acc;
     if (copy.Text == "Copied" && (DateTime.Now.Second % 4 == 0)) copy.Text = "Copy link";
     copy.Enabled = url.Length > 0;
+    List<Device> d = access.Devices(); int on = d.FindAll(delegate (Device x) { return x.Enabled; }).Count;
+    count.Text = access.BlockAll ? "All other devices are blocked." : on + " approved · " + access.Pending(DateTime.UtcNow).Count + " waiting · " + remote.Refused + " turned away";
+    enabled.Checked = remote.Enabled;
   }
 }
 
@@ -1550,19 +1739,24 @@ class MainForm : DarkForm {
   readonly Panel content = new Panel { Dock = DockStyle.Fill, BackColor = UI.Bg };
   readonly Page[] pages;
   public readonly MusicPage musicPage;
+  readonly DevicesPage devicesPage;
+  readonly AccessStore access;
+  readonly string[] navNames;
   readonly Btn[] nav;
   readonly Toggle sync = new Toggle("Screen sync"), startup = new Toggle("Start with Windows");
   readonly Label status;
   readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 300 };
   bool told;
 
-  public MainForm(Hub hub, RemoteServer remote) {
+  public MainForm(Hub hub, RemoteServer remote, AccessStore access) {
     this.hub = hub;
     Text = "Lamp Sync"; StartPosition = FormStartPosition.CenterScreen;
     ClientSize = new Size(UI.D(1060), UI.D(720)); MinimumSize = new Size(UI.D(980), UI.D(700));
     musicPage = new MusicPage(hub);
-    pages = new Page[] { new LampsPage(hub), new ScreenPage(hub), musicPage, new BoardsPage(hub), new PhonePage(hub, remote) };
-    string[] navNames = { "Lamps", "Screen area", "Music", "Boards", "Phone" };
+    devicesPage = new DevicesPage(hub, access, remote);
+    pages = new Page[] { new LampsPage(hub), new ScreenPage(hub), musicPage, new ListenPage(hub), new BoardsPage(hub), devicesPage, new PhonePage(hub, remote, access) };
+    navNames = new[] { "Lamps", "Screen area", "Music", "Voice & Sound", "Boards", "Devices", "Phone" };
+    this.access = access;
     side.Width = UI.D(240);
     Label logo = UI.Label("Lamp Sync", UI.Big, UI.Text); logo.Location = new Point(UI.D(24), UI.D(26)); side.Controls.Add(logo);
     nav = new Btn[pages.Length];
@@ -1576,7 +1770,7 @@ class MainForm : DarkForm {
     }
     sync.BackColor = startup.BackColor = UI.Side;
     sync.Checked = hub.SyncOn; startup.Checked = TrayApp.StartsWithWindows();
-    sync.Changed += delegate { hub.SyncOn = sync.Checked; if (sync.Checked) hub.Cmd("mode=sync"); hub.SaveSettings(); };
+    sync.Changed += delegate { hub.SyncOn = sync.Checked; if (sync.Checked) hub.SyncMode(); hub.SaveSettings(); };
     startup.Changed += delegate { TrayApp.SetStartup(startup.Checked); };
     status = UI.Wrap("", UI.Small, UI.Dim);
     side.Controls.Add(sync); side.Controls.Add(startup); side.Controls.Add(status);
@@ -1600,6 +1794,9 @@ class MainForm : DarkForm {
   void Tick() {
     if (!Visible || WindowState == FormWindowState.Minimized) return;
     foreach (Page p in pages) if (p.Visible) p.Tick();
+    int waiting = access.Pending(DateTime.UtcNow).Count;   // a badge on Devices while somebody is asking
+    string dn = waiting > 0 ? "Devices (" + waiting + ")" : "Devices";
+    if (nav[5].Text != dn) nav[5].Text = dn;
     sync.Checked = hub.SyncOn;
     int n = hub.Live().Count;
     string e = hub.Error;
@@ -1611,6 +1808,8 @@ class MainForm : DarkForm {
     Show(); if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
     Activate(); timer.Start(); Tick();
   }
+
+  public void ShowDevices() { Bring(); Show(5); }
 
   protected override void OnFormClosing(FormClosingEventArgs e) {
     if (e.CloseReason == CloseReason.UserClosing) {  // keep syncing from the tray
@@ -1630,6 +1829,8 @@ class TrayApp : ApplicationContext {
   readonly NotifyIcon tray = new NotifyIcon();
   readonly MainForm form;
   readonly RemoteServer remote;
+  readonly AccessStore access;
+  readonly BoardLock boardLock;
   readonly ToolStripMenuItem syncItem;
   readonly System.Windows.Forms.Timer iconTimer = new System.Windows.Forms.Timer { Interval = 300 };
   int iconA = -3, iconB = -3;
@@ -1638,14 +1839,25 @@ class TrayApp : ApplicationContext {
   public TrayApp(EventWaitHandle show, bool openWindow) {
     using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) UI.Init(g.DpiX / 96f);
     if (StartsWithWindows()) SetStartup(true);  // older versions registered without --tray
-    remote = new RemoteServer(hub); remote.Start();
-    form = new MainForm(hub, remote);
+    access = Dpapi.Open(); hub.UseAccess(access);
+    boardLock = new BoardLock(hub, access);
+    remote = new RemoteServer(hub, access); remote.Start();
+    form = new MainForm(hub, remote, access);
     IntPtr h = form.Handle;  // create the window now so other threads can BeginInvoke on it
+    remote.Asked += delegate (PairRequest r) {   // a device is asking: tell the admin where to look
+      try {
+        form.BeginInvoke((MethodInvoker)delegate {
+          tray.ShowBalloonTip(15000, "A device wants to control your lamps", r.Name + " (" + r.Ip + "), code " + r.Code + ". Click here to approve or deny.", ToolTipIcon.Warning);
+          if (form.Visible) form.ShowDevices();
+        });
+      } catch { }
+    };
+    tray.BalloonTipClicked += delegate { form.ShowDevices(); };
     form.Closed2 += delegate { tray.ShowBalloonTip(3000, "Lamp Sync is still running", "Screen sync keeps going. Quit from this tray icon.", ToolTipIcon.Info); };
 
     ContextMenuStrip menu = new ContextMenuStrip();
     menu.Items.Add(new ToolStripMenuItem("Open Lamp Sync", null, delegate { form.Bring(); }) { Font = new Font(menu.Font, FontStyle.Bold) });
-    syncItem = new ToolStripMenuItem("Screen sync", null, delegate { hub.SyncOn = !hub.SyncOn; if (hub.SyncOn) hub.Cmd("mode=sync"); hub.SaveSettings(); });
+    syncItem = new ToolStripMenuItem("Screen sync", null, delegate { hub.SyncOn = !hub.SyncOn; if (hub.SyncOn) hub.SyncMode(); hub.SaveSettings(); });
     menu.Items.Add(syncItem);
     menu.Items.Add(new ToolStripSeparator());
     menu.Items.Add(new ToolStripMenuItem("Quit", null, delegate { Quit(); }));
@@ -1665,7 +1877,9 @@ class TrayApp : ApplicationContext {
     form.musicPage.HotkeyChanged += delegate { RegisterHotkey(); };
     RegisterHotkey();
     hub.Start();
+    boardLock.Start();
     if (hub.MusicOn) hub.SetMusic(true);
+    if (hub.VoiceOn || hub.LoudOn) hub.ApplyListen();
     if (openWindow) form.Bring();
   }
 
@@ -1704,7 +1918,9 @@ class TrayApp : ApplicationContext {
 
   void Quit() {
     hub.Running = false;
+    boardLock.Stop();
     if (hub.Music != null) hub.Music.Stop();
+    if (hub.Ears != null) hub.Ears.Dispose();   // releases the microphone
     hotkey.Dispose();
     tray.Visible = false;
     if (iconHandle != IntPtr.Zero) DestroyIcon(iconHandle);

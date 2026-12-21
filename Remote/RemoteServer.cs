@@ -1,5 +1,6 @@
 // Phone/widget control: a tiny HTTP server (no admin rights needed) that serves the web app in web/ and a JSON API.
-// Every /api call needs the access key (shown on the Phone page); the page itself is public but useless without it.
+// Nobody gets in on a shared link: a device asks (/api/pair), the admin approves it on this laptop (Devices page), and only
+// then does the device receive its own token. Every other /api call needs that token; the admin can switch a device off any time.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -14,24 +15,17 @@ using System.Threading;
 using System.Web.Script.Serialization;
 
 class RemoteServer {
-  public const int Port = 8765;
+  public const int Port = 8780;
   readonly Hub hub;
-  readonly string keyPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LampSync", "remote-key.txt");
+  readonly AccessStore access;
   TcpListener listener;
-  public string Key { get; private set; }
   public string Error;
   public volatile bool Enabled = true;
+  public volatile int Refused;                      // calls turned away (no token, wrong token, switched off): the admin sees the count
+  public event Action<PairRequest> Asked;            // a device asked to join: the tray tells the admin
   static readonly Regex SafeQuery = new Regex(@"^[a-z0-9=&_.\-]{1,80}$");
 
-  public RemoteServer(Hub hub) { this.hub = hub; Key = LoadKey(); }
-
-  string LoadKey() {
-    try { if (File.Exists(keyPath)) { string k = File.ReadAllText(keyPath).Trim(); if (k.Length >= 12) return k; } } catch { }
-    byte[] b = new byte[9]; new Random(Guid.NewGuid().GetHashCode()).NextBytes(b);
-    string key = Convert.ToBase64String(b).Replace('+', 'a').Replace('/', 'b');
-    try { Directory.CreateDirectory(Path.GetDirectoryName(keyPath)); File.WriteAllText(keyPath, key); } catch { }
-    return key;
-  }
+  public RemoteServer(Hub hub, AccessStore access) { this.hub = hub; this.access = access; }
 
   public void Start() {
     try {
@@ -45,15 +39,16 @@ class RemoteServer {
     try {
       foreach (NetworkInterface n in NetworkInterface.GetAllNetworkInterfaces()) {
         if (n.OperationalStatus != OperationalStatus.Up || n.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+        bool lan = false;   // an adapter with a gateway is the real network; WSL, Hyper-V and VPN adapters have none and go last
+        foreach (GatewayIPAddressInformation g in n.GetIPProperties().GatewayAddresses)
+          if (g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any)) lan = true;
         foreach (UnicastIPAddressInformation u in n.GetIPProperties().UnicastAddresses)
-          if (u.Address.AddressFamily == AddressFamily.InterNetwork && !u.Address.ToString().StartsWith("169.254")) l.Add(u.Address.ToString());
+          if (u.Address.AddressFamily == AddressFamily.InterNetwork && !u.Address.ToString().StartsWith("169.254")) l.Insert(lan ? 0 : l.Count, u.Address.ToString());
       }
     } catch { }
-    l.Sort(delegate (string x, string y) { return Rank(x).CompareTo(Rank(y)); });  // 192.168.x first, then 10.x, then the rest
     return l;
   }
-  static int Rank(string ip) { return ip.StartsWith("192.168.") ? 0 : ip.StartsWith("10.") ? 1 : 2; }
-  public string Link(string ip) { return "http://" + ip + ":" + Port + "/?k=" + Key; }
+  public string Link(string ip) { return "http://" + ip + ":" + Port + "/"; }
 
   void Accept() {
     while (hub.Running) {
@@ -62,10 +57,13 @@ class RemoteServer {
     }
   }
 
+  static Dictionary<string, object> Err(string m) { return new Dictionary<string, object> { { "error", m } }; }
+
   void Serve(TcpClient c) {
     using (c) {
       try {
         c.ReceiveTimeout = c.SendTimeout = 3000;
+        IPAddress from = ((IPEndPoint)c.Client.RemoteEndPoint).Address;
         NetworkStream s = c.GetStream();
         byte[] buf = new byte[4096]; int n = s.Read(buf, 0, buf.Length);
         string head = Encoding.ASCII.GetString(buf, 0, Math.Max(0, n));
@@ -77,23 +75,63 @@ class RemoteServer {
         Dictionary<string, string> q = ParseQuery(query);
         string type = "text/plain; charset=utf-8"; byte[] body;
         int code = 200;
-        if (path.StartsWith("/api/")) {
+        if (!Subnet.IsLocal(from)) { code = 403; body = Json(Err("Local network only")); type = "application/json; charset=utf-8"; }
+        else if (path.StartsWith("/api/")) {
           type = "application/json; charset=utf-8";
-          string k; string hk = HeaderValue(head, "x-key");
-          if (!Enabled) { code = 403; body = Json(new Dictionary<string, object> { { "error", "Phone control is off" } }); }
-          else if (!(q.TryGetValue("k", out k) && k == Key) && hk != Key) { code = 401; body = Json(new Dictionary<string, object> { { "error", "Wrong or missing key" } }); }
-          else { try { body = Json(Api(path, q)); } catch (Exception ex) { code = 400; body = Json(new Dictionary<string, object> { { "error", ex.Message } }); } }
+          try { body = Json(Handle(path, q, head, from, ref code)); }
+          catch (Exception ex) { code = 400; body = Json(Err(ex.Message)); }
         } else {
           string name = path == "/" ? "index.html" : path.TrimStart('/');
           body = Asset(name, ref type);
           if (body == null) { code = 404; body = Encoding.UTF8.GetBytes("Not found"); }
         }
         string hdr = "HTTP/1.1 " + code + (code == 200 ? " OK" : " Error") + "\r\nContent-Type: " + type + "\r\nContent-Length: " + body.Length
-          + "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
+          + "\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n";
         byte[] h = Encoding.ASCII.GetBytes(hdr);
         s.Write(h, 0, h.Length); s.Write(body, 0, body.Length);
       } catch { }
     }
+  }
+
+  // ---- who is asking ----
+  object Handle(string path, Dictionary<string, string> q, string head, IPAddress from, ref int code) {
+    if (path == "/api/hello") return new Dictionary<string, object> { { "app", "Lamp Sync" }, { "pairing", Enabled && !access.BlockAll } };
+    if (!Enabled) { code = 403; Refused++; return Err("Phone control is off on the laptop"); }
+    if (CrossSite(head)) { code = 403; Refused++; return Err("Not allowed from another website"); }
+    if (path == "/api/pair") return Pair(q, from, ref code);
+    if (path == "/api/pair/status") return PairStatus(q, ref code);
+
+    string k; string token = HeaderValue(head, "x-key");
+    if (token.Length == 0 && q.TryGetValue("k", out k)) token = k;
+    Device d = access.Find(token, DateTime.UtcNow);
+    if (d == null) { code = 401; Refused++; return Err(access.BlockAll ? "This laptop has blocked other devices" : "Not approved. Ask for access, then approve it on the laptop."); }
+    if (d.ViewOnly && path != "/api/state") { code = 403; return Err("This device may look but not control"); }
+    return Api(path, q);
+  }
+
+  // A browser tab on some other website can send requests to this port but must not be able to start a pairing: it can't set Origin to ours.
+  static bool CrossSite(string head) {
+    string origin = HeaderValue(head, "origin"), host = HeaderValue(head, "host");
+    if (origin.Length == 0) return false;   // apps and same-site GETs send none
+    int i = origin.IndexOf("//");
+    return (i < 0 ? origin : origin.Substring(i + 2)) != host;
+  }
+
+  object Pair(Dictionary<string, string> q, IPAddress from, ref int code) {
+    string name; q.TryGetValue("name", out name);
+    string why;
+    PairRequest r = access.Request(name, from.ToString(), DateTime.UtcNow, out why);
+    if (r == null) { code = 403; Refused++; return Err(why); }
+    Action<PairRequest> a = Asked; if (a != null) a(r);
+    return new Dictionary<string, object> { { "id", r.Id }, { "code", r.Code }, { "name", r.Name }, { "expiresIn", (int)AccessStore.RequestLife.TotalSeconds } };
+  }
+
+  object PairStatus(Dictionary<string, string> q, ref int code) {
+    string id, token; q.TryGetValue("id", out id);
+    string st = access.Status(id ?? "", DateTime.UtcNow, out token);
+    Dictionary<string, object> d = new Dictionary<string, object> { { "status", st } };
+    if (token != null) d["token"] = token;
+    return d;
   }
 
   static string HeaderValue(string head, string name) {
@@ -119,7 +157,7 @@ class RemoteServer {
     }
   }
 
-  // ---- API ----
+  // ---- API (approved devices only) ----
   Dictionary<string, object> Api(string path, Dictionary<string, string> q) {
     string v;
     switch (path) {
@@ -127,7 +165,7 @@ class RemoteServer {
       case "/api/cmd":  // lamp command passthrough, e.g. lamp=both&c=12 or mode=party; whitelisted characters only
         if (!q.TryGetValue("q", out v) || !SafeQuery.IsMatch(v)) throw new Exception("Bad command");
         hub.Cmd(v); break;
-      case "/api/sync": hub.SyncOn = q.TryGetValue("on", out v) && v == "1"; if (hub.SyncOn) hub.Cmd("mode=sync"); hub.SaveSettings(); break;
+      case "/api/sync": hub.SyncOn = q.TryGetValue("on", out v) && v == "1"; if (hub.SyncOn) hub.SyncMode(); hub.SaveSettings(); break;
       case "/api/music": hub.SetMusic(q.TryGetValue("on", out v) && v == "1"); break;
       case "/api/pingpong": hub.PingPong = q.TryGetValue("on", out v) && v == "1"; hub.SaveSettings(); break;
       case "/api/cover": hub.UseCover = q.TryGetValue("on", out v) && v == "1"; hub.SaveSettings(); break;

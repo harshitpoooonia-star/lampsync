@@ -9,14 +9,14 @@ enum Pairing {
     static var key: String { defaults.string(forKey: "key") ?? "" }
     static var isPaired: Bool { !host.isEmpty && !key.isEmpty }
 
-    /// Accepts the link shown on the PC app's Phone page: http://192.168.1.20:8765/?k=KEY
+    /// Accepts the link shown on the PC app's Phone page: http://192.168.1.20:8780/ (pair with the PC app first, see docs/access-control.md)
     @discardableResult
     static func pair(link: String) -> Bool {
         guard let url = URL(string: link.trimmingCharacters(in: .whitespacesAndNewlines)),
               let h = url.host,
               let k = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "k" })?.value
         else { return false }
-        defaults.set("\(h):\(url.port ?? 8765)", forKey: "host")
+        defaults.set("\(h):\(url.port ?? 8780)", forKey: "host")
         defaults.set(k, forKey: "key")
         return true
     }

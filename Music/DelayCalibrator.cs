@@ -33,34 +33,36 @@ public static class DelayCalibrator {
     return (int)Math.Max(0, Math.Min(500, Math.Round(offsetMs - IrBudget.LagSeconds * 1000)));
   }
 
-  // Hardware part: 3 clicks through the default output, mic on the default input. Returns median offset ms or NaN.
-  public static double Measure() {
-    const int Rate = 44100;
+  // Hardware part: 3 clicks through the default output, listened to on a microphone that is not Bluetooth (opening a Bluetooth
+  // microphone makes Windows switch a Bluetooth speaker to quiet call mode). Returns median offset ms or NaN.
+  public static double Measure(string preferredMicId) {
+    const int Out = 44100;
+    List<MicInfo> all = Mics.List();
+    MicInfo pick = Mics.Pick(all, preferredMicId);
+    if (pick == null) throw new Exception(all.Count == 0 ? "No microphone found." : "Only a Bluetooth microphone is available. Lamp Sync won't use it: Windows would switch your Bluetooth speaker to quiet call mode. Use the laptop's own microphone.");
     List<float> mic = new List<float>(); object sync = new object();
     Stopwatch clock = new Stopwatch();
-    WaveInEvent input = new WaveInEvent { WaveFormat = new WaveFormat(Rate, 16, 1), BufferMilliseconds = 20 };
-    input.DataAvailable += delegate (object s, WaveInEventArgs e) {
-      lock (sync) for (int i = 0; i + 1 < e.BytesRecorded; i += 2) mic.Add(BitConverter.ToInt16(e.Buffer, i) / 32768f);
-    };
+    MicSource input = new MicSource(pick.Id);
+    int rate = input.Rate;
+    input.Block += delegate (float[] m, int n, int r) { lock (sync) for (int i = 0; i < n; i++) mic.Add(m[i]); };
     List<double> playedAt = new List<double>();
-    BufferedWaveProvider prov = new BufferedWaveProvider(new WaveFormat(Rate, 16, 1)) { ReadFully = true, BufferDuration = TimeSpan.FromSeconds(2) };
+    BufferedWaveProvider prov = new BufferedWaveProvider(new WaveFormat(Out, 16, 1)) { ReadFully = true, BufferDuration = TimeSpan.FromSeconds(2) };
     WaveOutEvent output = new WaveOutEvent { DesiredLatency = 60 };
     try {
       output.Init(prov); output.Play();
-      input.StartRecording(); clock.Start();
+      input.Start(); clock.Start();
       Thread.Sleep(400);
-      byte[] click = new byte[(int)(Rate * 0.004) * 2];
-      for (int i = 0; i < click.Length / 2; i++) { short v = (short)(26000 * Math.Sin(2 * Math.PI * 2000 * i / Rate)); click[2 * i] = (byte)(v & 255); click[2 * i + 1] = (byte)(v >> 8); }
+      byte[] click = new byte[(int)(Out * 0.004) * 2];
+      for (int i = 0; i < click.Length / 2; i++) { short v = (short)(26000 * Math.Sin(2 * Math.PI * 2000 * i / Out)); click[2 * i] = (byte)(v & 255); click[2 * i + 1] = (byte)(v >> 8); }
       for (int n = 0; n < 3; n++) {
         prov.ClearBuffer(); playedAt.Add(clock.Elapsed.TotalSeconds); prov.AddSamples(click, 0, click.Length);
         Thread.Sleep(1100);
       }
-    } finally { try { input.StopRecording(); } catch { } input.Dispose(); output.Dispose(); }
-    float[] m; lock (sync) m = mic.ToArray();
+    } finally { input.Dispose(); output.Dispose(); }   // the microphone is released here, whatever happened
+    float[] m2; lock (sync) m2 = mic.ToArray();
     List<double> res = new List<double>();
     foreach (double at in playedAt) {
-      float[] seg = m;   // each click is judged against its own quiet lead-in by OffsetMs
-      double off = OffsetMs(Slice(seg, (int)((at - 0.3) * Rate)), Rate, 0.3);
+      double off = OffsetMs(Slice(m2, (int)((at - 0.3) * rate)), rate, 0.3);   // each click is judged against its own quiet lead-in by OffsetMs
       if (!double.IsNaN(off) && off >= 0) res.Add(off);
     }
     if (res.Count == 0) return double.NaN;
