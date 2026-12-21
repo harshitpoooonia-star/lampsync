@@ -13,3 +13,7 @@ The widget below needs the native app, and the native app needs a Mac with Xcode
 4. Long-press the Home Screen > + > Lamp Sync.
 
 Not built or run yet: this was written without Xcode, so expect to fix small compile errors on first build.
+
+## Access approval (new)
+
+The PC app now only accepts devices its owner approves. This iOS app still expects a key in the pasted link, so it will get 401 until the pairing step in `docs/access-control.md` is added: `POST/GET /api/pair?name=` → show the 4-digit code → poll `/api/pair/status?id=` → store the returned token as `Pairing.key`. Port is 8780.

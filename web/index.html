@@ -102,7 +102,10 @@ button:active{transform:scale(.96)}
 .scene i{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-style:normal}
 .scene svg{width:20px;height:20px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .lock{position:fixed;inset:0;z-index:9;background:var(--bg);display:none;align-items:center;justify-content:center;text-align:center;padding:32px}
-.lock.show{display:flex}.lock p{color:var(--label2);max-width:300px}
+.lock.show{display:flex}.lock p{color:var(--label2);max-width:300px;margin-left:auto;margin-right:auto}
+.lock input{font:inherit;width:100%;max-width:300px;box-sizing:border-box;margin:16px 0 12px;padding:13px 16px;border-radius:14px;border:0;background:var(--card);color:var(--label);font-size:17px;text-align:center}
+.lock .go{font:inherit;display:block;margin:0 auto;padding:13px 26px;border:0;border-radius:14px;background:#0a84ff;color:#fff;font-size:17px;font-weight:600}
+.lock .code{font-size:52px;font-weight:700;letter-spacing:.12em;margin:14px 0}
 </style>
 </head>
 <body>
@@ -155,12 +158,16 @@ button:active{transform:scale(.96)}
   <button data-p="sync"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.7M20 4v4.7h-4.7M20 12a8 8 0 0 1-13.7 5.6L4 15.3M4 20v-4.7h4.7"/></svg>Sync</button>
   <button data-p="more"><svg viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18.5" cy="12" r="1.3"/></svg>More</button>
 </nav>
-<div class="lock" id="lock"><div><h1>Lamp Sync</h1><p id="lockMsg">Open the link from the Phone page in the Lamp Sync PC app.</p></div></div>
+<div class="lock" id="lock"><div>
+  <h1>Lamp Sync</h1>
+  <div id="pairForm"><p id="lockMsg">This device isn’t approved yet. Ask your PC for access: it will show a code, and you approve it there.</p>
+    <input id="pairName" maxlength="24" autocomplete="off" aria-label="Name of this device"><button class="go" id="pairBtn">Ask for access</button></div>
+  <div id="pairWait" style="display:none"><p>Check the code on your PC (Lamp Sync, Devices page) and approve it there.</p><div class="code" id="pairCode"></div><p>Waiting for approval…</p></div>
+</div></div>
 
 <script>
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
-const url=new URL(location.href); if(url.searchParams.get('k')){localStorage.k=url.searchParams.get('k');history.replaceState(null,'','/')}
-const KEY=localStorage.k||''; let S=null, target='both', busy=0;
+let KEY=localStorage.k||'', S=null, target='both', busy=0;   // KEY: this device's own token, given only after the PC's owner approved it
 const COLORS=[[4,'#ff0000'],[8,'#ff4000'],[12,'#ff8000'],[16,'#ffb000'],[20,'#ffff00'],[5,'#00ff00'],[9,'#00ff80'],[13,'#00ffff'],[17,'#00b0ff'],[21,'#0080ff'],[10,'#3050ff'],[6,'#0000ff'],[14,'#8000ff'],[18,'#c000ff'],[22,'#ff00c0'],[7,'#ffffff']];
 const MODES=[['sync','Screen'],['colour','Colour'],['rainbow','Rainbow'],['party','Party'],['fx','Effects']];
 const SCENES=[
@@ -174,11 +181,30 @@ addEventListener('scroll',()=>$('#bar').classList.toggle('show',scrollY>56),{pas
 const FX=[[11,'Flash'],[15,'Strobe'],[19,'Fade'],[23,'Smooth']];
 $('#host').textContent=location.host;
 async function api(p,q){
-  const u='/api/'+p+'?k='+encodeURIComponent(KEY)+(q?'&'+q:'');
-  try{const r=await fetch(u);const j=await r.json();if(r.status==401||r.status==403){lock(j.error);return}if(j.error)throw j.error;$('#lock').classList.remove('show');$('#banner').classList.remove('show');S=j;draw()}
+  if(!KEY){showPair();return}
+  const u='/api/'+p+(q?'?'+q:'');
+  try{const r=await fetch(u,{headers:{'x-key':KEY}});const j=await r.json();if(r.status==401){KEY='';delete localStorage.k;showPair(j.error);return}if(r.status==403){lock(j.error);return}if(j.error)throw j.error;$('#lock').classList.remove('show');$('#banner').classList.remove('show');S=j;draw()}
   catch(e){$('#status').textContent='Can’t reach your PC';$('#dot').className='dot';$('#banner').classList.add('show')}
 }
-function lock(m){$('#lock').classList.add('show');if(m)$('#lockMsg').textContent=m+'. Open the link from the Phone page in the PC app again.'}
+function lock(m){$('#lock').classList.add('show');if(m)$('#lockMsg').textContent=m}
+let pairTimer=0;
+function showPair(m){$('#lock').classList.add('show');$('#pairForm').style.display='block';$('#pairWait').style.display='none';if(m)$('#lockMsg').textContent=m}
+$('#pairName').value=localStorage.name||(/iPhone/.test(navigator.userAgent)?'iPhone':/iPad/.test(navigator.userAgent)?'iPad':/Android/.test(navigator.userAgent)?'Android phone':'Browser');
+$('#pairBtn').onclick=async()=>{
+  const name=($('#pairName').value||'My phone').trim();localStorage.name=name;
+  try{
+    const j=await(await fetch('/api/pair?name='+encodeURIComponent(name))).json();
+    if(j.error){$('#lockMsg').textContent=j.error;return}
+    $('#pairForm').style.display='none';$('#pairWait').style.display='block';$('#pairCode').textContent=j.code;
+    clearInterval(pairTimer);
+    pairTimer=setInterval(async()=>{
+      try{const s=await(await fetch('/api/pair/status?id='+j.id)).json();
+        if(s.status==='approved'){clearInterval(pairTimer);KEY=localStorage.k=s.token;$('#lock').classList.remove('show');api('state')}
+        else if(s.status!=='pending'){clearInterval(pairTimer);showPair(s.status==='denied'?'The PC said no.':'The request timed out. Ask again.')}
+      }catch(e){}
+    },1500);
+  }catch(e){$('#lockMsg').textContent='Can’t reach your PC. Check that Lamp Sync is running and this phone is on the same Wi-Fi.'}
+};
 const cmd=q=>{navigator.vibrate&&navigator.vibrate(8);busy=Date.now();api('cmd','q='+encodeURIComponent(q))};
 function lampArg(){return 'lamp='+target}
 function draw(){

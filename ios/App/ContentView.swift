@@ -156,7 +156,7 @@ struct PairingView: View {
     var body: some View {
         Form {
             Section {
-                TextField("http://192.168.1.20:8765/?k=…", text: $link).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                TextField("http://192.168.1.20:8780/", text: $link).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                 Button("Pair") {
                     note = Pairing.pair(link: link) ? "Paired." : "That doesn't look like the link from the PC app."
                     Task { await model.refresh() }

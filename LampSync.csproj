@@ -12,10 +12,16 @@
     <Compile Include="LampSync.cs" />
     <Compile Include="Music\*.cs" />
     <Compile Include="Remote\*.cs" />
+    <Compile Include="Listen\*.cs" />
+    <Compile Include="Net\*.cs" />
+    <Compile Include="Access\*.cs" />
+    <Compile Include="Pages\*.cs" />
     <EmbeddedResource Include="web\*" LogicalName="web.%(Filename)%(Extension)" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Web.Extensions" />
+    <Reference Include="System.Speech" />
+    <Reference Include="System.Security" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="NAudio" Version="2.2.1" />

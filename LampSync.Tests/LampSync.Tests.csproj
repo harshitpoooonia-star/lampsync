@@ -7,6 +7,10 @@
   <ItemGroup>
     <!-- MusicEngine needs the app's Hub, so it is built with the app only -->
     <Compile Include="..\Music\*.cs" Exclude="..\Music\MusicEngine.cs" Link="Music\%(Filename)%(Extension)" />
+    <!-- the pure parts of the microphone, network and access code; ListenEngine needs the app's Hub and the speech engine -->
+    <Compile Include="..\Listen\*.cs" Exclude="..\Listen\ListenEngine.cs" Link="Listen\%(Filename)%(Extension)" />
+    <Compile Include="..\Net\Subnet.cs" Link="Net\Subnet.cs" />
+    <Compile Include="..\Access\AccessStore.cs" Link="Access\AccessStore.cs" />
     <Reference Include="System.Drawing" />
   </ItemGroup>
   <ItemGroup>
