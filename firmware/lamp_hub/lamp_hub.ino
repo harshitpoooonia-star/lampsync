@@ -1,5 +1,9 @@
-// Lamp Hub v3: drives IR RGB lamps over WiFi. Copy ota_secret.h.example to ota_secret.h and set your OTA password; nothing else to edit.
-// New in v3:
+// Lamp Hub v4: drives IR RGB lamps over WiFi. Copy ota_secret.h.example to ota_secret.h and set your OTA password; nothing else to edit.
+// New in v4:
+//  - A locked board proves it holds the admin key (/state?n=<nonce>), so the laptop never has to send the key to find out.
+//  - Device tokens are kept as SHA-256 hashes; tokens stored by v3 are converted at the first start.
+//  - A long UDP packet no longer stops the board hearing UDP.
+// New in v3 (unchanged below):
 //  - Lock: the Lamp Sync laptop app can claim the board. A claimed board takes commands only from the admin key (the laptop)
 //    and from device tokens the laptop approved (see ../../docs/access-control.md). An unclaimed board behaves as in v2.
 //    Physical recovery: send "unlock" over USB serial (115200 baud).
@@ -25,7 +29,7 @@
 // IR LED (+) pin for the LEFT lamp and the RIGHT lamp. (-) goes to GND.
 const gpio_num_t IR_PIN[2] = {GPIO_NUM_13, GPIO_NUM_27};
 const char *SETUP_PASS = "lampsetup";
-const int VERSION = 3;
+const int VERSION = 4;
 
 const int BLUE_LED = 2, PORT = 4210, HELLO_PORT = 4211;
 const uint8_t ADDR_LOW = 0x00, ADDR_HIGH = 0xEF;  // the lamp remote's NEC address
@@ -191,6 +195,12 @@ void setDrive(int m) {
   if (wasUp) { MDNS.end(); MDNS.begin(host()); MDNS.addService("http", "tcp", 80); }
 }
 
+void saveAccess() {
+  prefs.putString("salt", acc.salt);
+  prefs.putString("adm", acc.admin);
+  for (int i = 0; i < MAXTOK; i++) prefs.putString(("t" + String(i)).c_str(), acc.tok[i]);
+}
+
 void load() {
   mode = (Mode)constrain(prefs.getUChar("mode", SYNC), 0, 4);
   fx = prefs.getUChar("fx", 23); steps = prefs.getUChar("steps", 3); speed = prefs.getUChar("speed", 4);
@@ -207,13 +217,16 @@ void load() {
   savedSsid = prefs.getString("ssid", ""); savedPass = prefs.getString("pass", "");
   onResend = constrain((int)prefs.getUShort("onr", 30), 0, 600) * 1000UL;
   acc.admin = prefs.getString("adm", "");
-  for (int i = 0; i < MAXTOK; i++) acc.tok[i] = prefs.getString(("t" + String(i)).c_str(), "");
+  acc.salt = prefs.getString("salt", "");
+  if (!Access::isKey(acc.salt)) acc.salt = "";
+  bool moved = false;
+  for (int i = 0; i < MAXTOK; i++) {
+    String t = prefs.getString(("t" + String(i)).c_str(), "");
+    acc.tok[i] = Access::stored(t);
+    moved |= acc.tok[i] != t;
+  }
   if (!Access::isKey(acc.admin)) acc.unlock();   // anything that isn't a valid key means "open"
-}
-
-void saveAccess() {
-  prefs.putString("adm", acc.admin);
-  for (int i = 0; i < MAXTOK; i++) prefs.putString(("t" + String(i)).c_str(), acc.tok[i]);
+  if (moved) saveAccess();                       // raw tokens don't stay in flash
 }
 
 void applySync(int i, const String &v) {  // "colour,bright%,dark"
@@ -398,6 +411,7 @@ void readUdp() {
   while ((len = udp.parsePacket()) > 0) {
     char buf[256];
     int n = udp.read(buf, sizeof(buf) - 1); buf[n > 0 ? n : 0] = 0;
+    while (udp.available()) udp.read();   // an unread tail blocks every later packet
     String s(buf);
     if (s.startsWith("hello")) {  // another board: remember it so phone commands reach its lamp
       int a = s.indexOf("id="), b = s.indexOf(' ', a);
@@ -432,9 +446,11 @@ String hostOnly(String v) {
   return v;
 }
 
+bool ownAddress(const String &h) { return h == WiFi.localIP().toString() || (setupMode && h == "192.168.4.1"); }
+
 bool allowed() {
   String me = hostOnly(server.hostHeader());
-  bool ours = me == WiFi.localIP().toString() || me == String(host()) + ".local" || (setupMode && me == "192.168.4.1");
+  bool ours = ownAddress(me) || me == String(host()) + ".local";
   for (const char *h : {"Origin", "Referer"}) {
     String v = server.header(h);
     if (v.length() && hostOnly(v) != me) ours = false;
@@ -509,16 +525,22 @@ void handleWifiStatus() {
   server.send(200, "application/json", String("{\"trying\":") + (trying ? "true" : "false") + ",\"result\":" + js(tryResult) + "}");
 }
 
+// n asks a locked board to prove it holds the key, for the address it was called on; a = HMAC(key, "read|" + n) reads the state
 void handleState() {
-  if (!acc.allows(server.arg("k"))) { server.send(200, "application/json", "{\"id\":" + js(boardId) + ",\"v\":" + VERSION + ",\"locked\":true}"); return; }   // strangers learn only that it is here and locked
-  server.send(200, "application/json", stateJson());
+  String n = server.arg("n"), me = hostOnly(server.hostHeader());
+  String j = acc.allows(server.arg("k")) || acc.mayRead(n, server.arg("a")) ? stateJson()
+             : "{\"id\":" + js(boardId) + ",\"v\":" + VERSION + ",\"locked\":true}";   // strangers learn only that it is here and locked
+  // only its own numeric address is signed, so a fake board can't pass the question on to a real one
+  if (acc.locked() && Access::isKey(n) && ownAddress(me))
+    j = j.substring(0, j.length() - 1) + ",\"salt\":\"" + acc.salt + "\",\"proof\":\"" + acc.proof(n, me) + "\"}";
+  server.send(200, "application/json", j);
 }
 
 // ---- lock management: the laptop's admin key only (claiming needs the board to be open) ----
 void handleClaim() {
   if (!allowed()) return;
   if (acc.locked()) { server.send(403, "text/plain", "Already locked."); return; }
-  if (!acc.claim(server.arg("k"))) { server.send(400, "text/plain", "Not a valid key."); return; }
+  if (!acc.claim(server.arg("k"), server.arg("s"))) { server.send(400, "text/plain", "Not a valid key or salt."); return; }
   saveAccess();
   server.send(200, "text/plain", "locked");
 }

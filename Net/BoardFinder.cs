@@ -21,7 +21,7 @@ static class BoardFinder {
   }
 
   // ip -> its /state, for every address that answered like a lamp board. Takes a few seconds; call from a background thread.
-  public static Dictionary<string, Dictionary<string, object>> Sweep(Func<string, string> authQuery, Func<bool> keepGoing) {
+  public static Dictionary<string, Dictionary<string, object>> Sweep(Func<bool> keepGoing) {
     Dictionary<string, Dictionary<string, object>> found = new Dictionary<string, Dictionary<string, object>>();
     Queue<string> todo = new Queue<string>(Candidates());
     Thread[] workers = new Thread[24];
@@ -31,7 +31,7 @@ static class BoardFinder {
           string ip;
           lock (todo) { if (todo.Count == 0) return; ip = todo.Dequeue(); }
           try {
-            Dictionary<string, object> d = J.Parse(J.Http("http://" + ip + "/state" + authQuery(""), null, 500));
+            Dictionary<string, object> d = J.Parse(J.Http("http://" + ip + "/state", null, 500));
             if (d != null && d.ContainsKey("id") && d.ContainsKey("v")) lock (found) found[ip] = d;
           } catch { }
         }
