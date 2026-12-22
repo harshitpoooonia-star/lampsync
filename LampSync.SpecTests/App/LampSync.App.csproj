@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Windows app's own sources, unmodified, as a library so the spec tests can reach its internal classes. -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>LampSync.App</AssemblyName>
+    <RootNamespace>LampSync</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\LampSync.cs;..\..\Music\*.cs;..\..\Remote\*.cs;..\..\Listen\*.cs;..\..\Net\*.cs;..\..\Access\*.cs;..\..\Pages\*.cs" />
+    <EmbeddedResource Include="..\..\web\*" LogicalName="web.%(Filename)%(Extension)" />
+    <InternalsVisibleTo Include="LampSync.SpecTests" />
+    <Reference Include="System.Drawing;System.Windows.Forms;System.Web.Extensions;System.Speech;System.Security" />
+    <PackageReference Include="NAudio" Version="2.2.1" />
+    <PackageReference Include="Microsoft.Windows.SDK.Contracts" Version="10.0.19041.1" />
+  </ItemGroup>
+</Project>
