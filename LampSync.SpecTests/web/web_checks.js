@@ -11,8 +11,8 @@ const SAFE = new RegExp(/SafeQuery = new Regex\(@"([^"]+)"\)/.exec(read('Remote/
 const PAGE = /R"HTML\(([\s\S]*?)\)HTML"/.exec(read('firmware/lamp_hub/page.h').toString())[1];
 
 // the replies' shapes: RemoteServer.State() and lamp_hub.ino stateJson()
-const pcState = () => ({ online: 2, mode: 'colour', fx: 23, steps: 5, single: false, sync: false, music: false, pingpong: false, cover: false, bpm: null,
-  lamps: [{ name: 'Left', on: true, power: true, colour: '#ff0000', colourName: 'red', level: 2 }, { name: 'Right', on: false, power: true, colour: '#000000', colourName: '', level: 1 }] });
+const pcState = () => ({ online: 2, choice: 'colour', doing: 'Your colour', mode: 'colour', fx: 23, steps: 5, single: false, sync: false, music: false, pingpong: false, cover: false, bpm: null,
+  lamps: [{ name: 'Left', on: true, power: true, colour: '#ff0000', colourName: 'red', level: 2, found: true }, { name: 'Right', on: false, power: true, colour: '#000000', colourName: '', level: 1, found: true }] });
 const boardState = () => ({ id: 'F958', v: 3, drives: 'ab', names: ['Left', 'Right'], ssid: 'home', rssi: -50, ip: '127.0.0.1', setup: false, irpow: 0, mode: 'colour', fx: 23, steps: 5, speed: 4, onr: 30, locked: false, sync: false,
   lamps: [{ power: true, on: true, shown: 4, colour: 4, level: 2, at: 2 }, { power: true, on: false, shown: 6, colour: 6, level: 1, at: 1 }] });
 
@@ -65,19 +65,13 @@ async function open(url, { key = TOKEN, width = 390, height = 844, scheme = 'dar
 const ready = async page => { await page.waitForSelector('#lamps .lamp'); return page; };
 const app = async o => ready(await open(pcUrl, o));
 const lampsPage = async o => ready(await open(boardUrl, o));
-const controls = () => fake.seen.filter(r => r.path.startsWith('/api/') && r.path !== '/api/state').map(r => r.path + (r.q.has('q') ? ' ' + r.q.get('q') : r.q.has('on') ? ' on=' + r.q.get('on') : ''));
+const controls = () => fake.seen.filter(r => r.path.startsWith('/api/') && r.path !== '/api/state').map(r => r.path + (r.q.has('q') ? ' ' + r.q.get('q') : r.q.has('on') ? ' on=' + r.q.get('on') : r.q.has('v') ? ' v=' + r.q.get('v') : ''));
 const cmds = () => fake.seen.filter(r => r.path === '/cmd').map(r => r.url);
 const count = p => fake.seen.filter(r => r.path === p).length;
 // one tap (or other action), then what it sent
 async function sent(act, log = controls, wait = 500) { fake.seen.length = 0; await act(); await sleep(wait); return log(); }
 // where the i-th match is, read in one go: the app redraws these after every reply
 const box = (page, sel, i) => page.evaluate(([sel, i]) => { const e = document.querySelectorAll(sel)[i]; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }, [sel, i]);
-// a point on a brightness ring, as a fraction of a turn clockwise from the top; radius 0 is the middle
-async function ringAt(page, i, turn, radius = 0.85) {
-  const b = await box(page, '.ring', i), a = turn * 2 * Math.PI, r = radius * b.width / 2;
-  await page.mouse.click(b.x + b.width / 2 + r * Math.sin(a), b.y + b.height / 2 - r * Math.cos(a));
-}
-
 // ---------- hostile names ----------
 const ITERATIONS = 200, SEED = 20261221;
 function hostileNames() {
@@ -92,40 +86,47 @@ async function webPages() {
   const page = await app();
   const shown = () => page.$$eval('.page.show', x => x.map(p => p.id));
   assert.deepStrictEqual(await shown(), ['p-lamps']);
-  for (const p of ['sync', 'more', 'lamps']) { await page.tap(`nav button[data-p=${p}]`); assert.deepStrictEqual(await shown(), ['p-' + p]); }
-  await page.tap('nav button[data-p=more]');
+  await page.tap('#gear'); assert.deepStrictEqual(await shown(), ['p-more']);
   assert.strictEqual(await page.textContent('#host'), new URL(pcUrl).host);
+  assert.strictEqual(await page.isVisible('#choice'), false);
+  await page.tap('#done'); assert.deepStrictEqual(await shown(), ['p-lamps']);
   assert.strictEqual(await page.isVisible('#lock'), false);
-  assert.match(await page.textContent('#status'), /2 boards online/);
+  assert.strictEqual(await page.textContent('#status'), 'Your colour');
   assert.deepStrictEqual(page.errors, []);
-}
-async function ccAt(page, i, fromTop) {   // a point on a tall brightness pill
-  const b = await box(page, '.pill2', i); await page.mouse.click(b.x + b.width / 2, b.y + 2 + fromTop * (b.height - 4));
 }
 async function webLampControls() {
   const page = await app();
-  assert.deepStrictEqual(await sent(() => ringAt(page, 0, 0, 0)), ['/api/cmd lamp=a&power=0']);
-  assert.deepStrictEqual(await sent(() => ringAt(page, 1, 0.75)), ['/api/cmd lamp=b&lvl=3']);
-  assert.deepStrictEqual(await sent(() => ccAt(page, 0, 0)), ['/api/cmd lamp=a&lvl=4']);
-  assert.deepStrictEqual(await sent(() => ccAt(page, 1, 1)), ['/api/cmd lamp=b&lvl=0']);
+  for (const c of ['auto', 'screen', 'music', 'colour']) assert.deepStrictEqual(await sent(() => page.tap(`#choice button[data-c=${c}]`)), ['/api/choice v=' + c]);
+  assert.deepStrictEqual(await sent(() => page.tap('#power')), ['/api/power on=0']);
   assert.deepStrictEqual(await sent(() => page.tap('#colors button[data-c="12"]')), ['/api/cmd lamp=both&c=12']);
-  await page.tap('#target button[data-t=b]');
+  assert.deepStrictEqual(await sent(() => page.tap('#levels button[data-l="3"]')), ['/api/cmd lamp=both&lvl=3']);
+  await page.tap('.lamp[data-i="1"]');
   assert.deepStrictEqual(await sent(() => page.tap('#colors button[data-c="7"]')), ['/api/cmd lamp=b&c=7']);
-  for (const m of ['colour', 'rainbow', 'party', 'fx']) assert.deepStrictEqual(await sent(() => page.tap(`#modes button[data-m=${m}]`)), ['/api/cmd mode=' + m]);
-  assert.deepStrictEqual((await sent(() => page.tap('#modes button[data-m=sync]'))).sort(), ['/api/cmd mode=sync', '/api/sync on=1']);
+  assert.deepStrictEqual(await sent(() => page.tap('#levels button[data-l="0"]')), ['/api/cmd lamp=b&lvl=0']);
+  await page.tap('#gear');
+  assert.deepStrictEqual(await sent(() => page.tap('#sw-a')), ['/api/cmd lamp=a&power=0']);
+  for (const m of ['rainbow', 'party', 'fx']) assert.deepStrictEqual(await sent(() => page.tap(`#modes button[data-m=${m}]`)), ['/api/cmd mode=' + m]);
   for (const f of [11, 15, 19, 23]) assert.deepStrictEqual(await sent(() => page.tap(`#fx button[data-f="${f}"]`)), ['/api/cmd fx=' + f]);
   assert.strictEqual(await page.locator('#colors button').count(), 16);
 }
-async function webScenes() {
+async function webOutsideColour() {   // colour and brightness show only where they do something; a lost lamp is named
+  fake.state.choice = 'auto'; fake.state.doing = 'Following the music'; fake.state.lamps[0].found = false;
   const page = await app();
+  assert.strictEqual(await page.isVisible('#colourBox'), false);
+  assert.strictEqual(await page.textContent('#status'), 'Following the music');
+  assert.strictEqual(await page.textContent('#missing'), 'Left lamp not found. Check that it has power.');
+  assert.deepStrictEqual(await sent(() => page.tap('.lamp[data-i="0"]')), []);
+}
+async function webScenes() {
+  const page = await app(); await page.tap('#gear');
   const scene = i => sent(() => page.tap(`.scene[data-s="${i}"]`), controls, 900);
   assert.deepStrictEqual(await scene(0), ['/api/cmd lamp=both&c=7', '/api/cmd lamp=both&lvl=4']);
   assert.deepStrictEqual(await scene(2), ['/api/cmd lamp=both&c=16', '/api/cmd lamp=both&lvl=0']);
   assert.deepStrictEqual(await scene(3), ['/api/cmd mode=party']);
 }
 async function webSyncSwitches() {
-  const page = await app(); await page.tap('nav button[data-p=sync]');
-  for (const k of ['sync', 'music', 'pingpong', 'cover']) {
+  const page = await app(); await page.tap('#gear');
+  for (const k of ['pingpong', 'cover']) {
     assert.deepStrictEqual(await sent(() => page.tap('#sw-' + k)), [`/api/${k} on=1`]);
     fake.state[k] = true; await page.waitForSelector(`#sw-${k}.on`);
     assert.deepStrictEqual(await sent(() => page.tap('#sw-' + k)), [`/api/${k} on=0`]);
@@ -133,11 +134,12 @@ async function webSyncSwitches() {
   fake.state.music = true; fake.state.bpm = 128;
   await page.waitForFunction(() => document.querySelector('#bpm').textContent === '128 BPM');
 }
-async function webSafeQuery() {   // every control on the lamps page, every step count: what goes in q passes the server's filter
+async function webSafeQuery() {   // every control that sends q, every step count: what goes in q passes the server's filter
   for (const steps of [2, 5, 10]) {
     reset(); fake.state.steps = steps; const page = await app(); fake.seen.length = 0;
-    for (const sel of ['#colors button', '#modes button', '#fx button']) for (let i = 0, n = await page.locator(sel).count(); i < n; i++) await page.locator(sel).nth(i).tap();
-    for (let t = 0; t < 12; t++) await ringAt(page, t % 2, t / 12);
+    for (const sel of ['#colors button', '#levels button']) for (let i = 0, n = await page.locator(sel).count(); i < n; i++) await page.locator(sel).nth(i).tap();
+    await page.tap('#gear');
+    for (const sel of ['#modes button', '#fx button', '#power-rows .sw']) for (let i = 0, n = await page.locator(sel).count(); i < n; i++) await page.locator(sel).nth(i).tap();
     await page.tap('.scene[data-s="0"]'); await sleep(900);
     const qs = fake.seen.filter(r => r.path === '/api/cmd').map(r => r.q.get('q'));
     assert.ok(qs.length > 25, 'only ' + qs.length);
@@ -222,28 +224,24 @@ async function webPolling() {
 }
 async function webOneLamp() {
   fake.state.single = true; const page = await app();
-  assert.deepStrictEqual(await page.$$eval('#target button', b => b.filter(x => x.offsetParent).map(x => x.dataset.t)), ['both']);
-  assert.strictEqual(await page.locator('.ring').count(), 2);
+  await page.tap('.lamp[data-i="1"]');
+  assert.deepStrictEqual(await sent(() => page.tap('#colors button[data-c="4"]')), ['/api/cmd lamp=both&c=4']);
 }
-async function webOneLampTarget() {
+async function webOneLampTarget() {   // a lamp picked before the laptop said "one IR LED" must not stay picked
   const page = await app();
-  await page.tap('#target button[data-t=b]');
+  await page.tap('.lamp[data-i="1"]');
   fake.state.single = true;
-  await page.waitForSelector('#target button[data-t=b]', { state: 'hidden' });
-  const s = await sent(() => page.tap('#colors button[data-c="4"]'));
-  setup(s.length === 1, 'the colour tap sent ' + s.length + ' requests');
-  await knownGap('F-WEB-06', async () => assert.ok(!s[0].includes('lamp=b'), 'sent ' + s[0]));
+  await page.waitForSelector('#forWhom:has-text("both lamps")');
+  assert.deepStrictEqual(await sent(() => page.tap('#colors button[data-c="4"]')), ['/api/cmd lamp=both&c=4']);
 }
 async function webSteps() {   // the number of brightness steps comes from the laptop
-  fake.state.steps = 3; fake.state.lamps[0].level = 0; const page = await app();
-  assert.deepStrictEqual(await sent(() => ringAt(page, 0, 0.55)), ['/api/cmd lamp=a&lvl=1']);
-  fake.state.steps = 10; await sleep(1700);
-  assert.deepStrictEqual(await sent(() => ringAt(page, 0, 0.55)), ['/api/cmd lamp=a&lvl=5']);
-  fake.state.mode = 'sync'; await page.waitForSelector('#levelHint:has-text("follows your screen")');
-  assert.deepStrictEqual(await sent(() => page.locator('.pill2').nth(0).tap()), []);
+  fake.state.steps = 3; const page = await app();
+  assert.strictEqual(await page.locator('#levels button').count(), 3);
+  fake.state.steps = 10; await page.waitForFunction(() => document.querySelectorAll('#levels button').length === 10);
+  fake.state.choice = 'screen'; await page.waitForSelector('#levels', { state: 'hidden' });
 }
 async function webMovie() {
-  const page = await app();
+  const page = await app(); await page.tap('#gear');
   const s = await sent(() => page.tap('.scene[data-s="1"]'), controls, 900);
   setup(s.length > 0, 'the Movie tap sent nothing');
   await knownGap('F-WEB-02', async () => assert.ok(s.includes('/api/sync on=1'), 'Movie sent only ' + s.join(', ')));
@@ -251,12 +249,12 @@ async function webMovie() {
 async function webNamesEscaped() {
   const page = await app(), names = hostileNames();
   const bad = await page.evaluate(names => {
-    const base = JSON.stringify(S), shape = () => document.querySelectorAll('#lamps *, #cc *').length, bad = [];
+    const base = JSON.stringify(S), shape = () => document.querySelectorAll('#lamps *, #power-rows *').length, bad = [];
     S = JSON.parse(base); draw(); const normal = shape();
     names.forEach((n, i) => {
       S = JSON.parse(base); S.lamps[0].name = n; S.lamps[1].name = n; draw();
-      const shown = document.querySelector('#lamps b'), label = document.querySelector('.ring');
-      if (shape() !== normal || shown.textContent !== n || label.getAttribute('aria-label') !== n + ' brightness and power') bad.push(i);
+      const shown = document.querySelector('#lamps b'), label = document.querySelector('#lamps .lamp');
+      if (shape() !== normal || shown.textContent !== n || label.getAttribute('aria-label') !== n) bad.push(i);
     });
     S = JSON.parse(base); S.lamps[0].name = names[1]; draw();
     return bad;
@@ -269,27 +267,22 @@ async function webNamesEscaped() {
 async function webNameCannotStealToken() {   // end to end: the name arrives in /api/state and its script would read the token
   fake.state.lamps[0].name = '<img src=x onerror="fetch(\'/stolen?\'+localStorage.k)">';
   const page = await app(); await sleep(500);
-  setup((await page.getAttribute('.ring', 'aria-label') || '').length > 0 && count('/api/state') > 0, 'the state never reached the page');
+  setup((await page.getAttribute('#lamps .lamp', 'aria-label') || '').length > 0 && count('/api/state') > 0, 'the state never reached the page');
   assert.ok(!fake.seen.some(r => r.url === '/stolen?' + TOKEN), 'the token was sent out by a lamp name');
 }
 const names = sel => els => els.map(e => (e.getAttribute('aria-label') || e.textContent).trim());
 async function webNames() {
   const page = await app();
-  assert.deepStrictEqual(await page.$$eval('nav button', names()), ['Lamps', 'Sync', 'More']);
-  assert.deepStrictEqual(await page.$$eval('.ring', names()), ['Left brightness and power', 'Right brightness and power']);
-  assert.deepStrictEqual(await page.$$eval('.pill2', names()), ['Left brightness', 'Right brightness']);
+  assert.deepStrictEqual(await page.$$eval('#choice button', names()), ['Auto', 'Screen', 'Music', 'Colour']);
+  assert.deepStrictEqual(await page.$$eval('#lamps .lamp', names()), ['Left', 'Right']);
+  assert.deepStrictEqual(await page.$$eval('.round', names()), ['All lamps off', 'Settings']);
   assert.strictEqual(await page.getAttribute('#pairName', 'aria-label'), 'Name of this device');
-  assert.ok((await page.$$eval('#modes button, #fx button, #target button, .scene', names())).every(n => n.length > 0));
+  assert.ok((await page.$$eval('#modes button, #fx button, #levels button, .scene', names())).every(n => n.length > 0));
 }
 async function webSwitchNames() {
-  const page = await app(); await page.tap('nav button[data-p=sync]');
-  setup(await page.locator('.sw').count() === 4 && await page.locator('#colors button').count() === 16, 'controls missing');
-  await knownGap('F-WEB-05', async () => {
-    for (const n of ['Screen sync', 'Music sync', 'Ping-pong', 'Album-art colours'])
-      assert.strictEqual(await page.getByRole('switch', { name: n }).count(), 1, 'no switch named ' + n);
-    assert.strictEqual(await page.locator('#colors button[aria-label="red"]').count(), 1, 'colours are called by number');
-    assert.strictEqual(await page.getAttribute('.ring', 'tabindex'), '0', 'brightness sliders cannot be focused');
-  });
+  const page = await app(); await page.tap('#gear');
+  for (const n of ['Ping-pong', 'Album-art colours', 'Left lamp', 'Right lamp']) assert.strictEqual(await page.getByRole('switch', { name: n }).count(), 1, 'no switch named ' + n);
+  assert.strictEqual(await page.locator('#colors button[aria-label="red"]').count(), 1, 'colours are called by number');
 }
 async function webThemes() {
   for (const [scheme, bg, fg] of [['dark', 'rgb(0, 0, 0)', 'rgb(255, 255, 255)'], ['light', 'rgb(242, 242, 247)', 'rgb(0, 0, 0)']]) {
@@ -308,21 +301,19 @@ async function webInstall() {
   assert.strictEqual(await page.getAttribute('link[rel=apple-touch-icon]', 'href'), '/icon.png');
 }
 const overflow = page => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-const clipped = page => page.$$eval('.ring', r => r.map(e => { const a = e.getBoundingClientRect(), c = e.closest('.lamp').getBoundingClientRect(); return Math.round(Math.max(c.left - a.left, a.right - c.right, 0)); }));
 async function webSmallScreen() {
   for (const width of [320, 375, 390]) {
     const page = await app({ width, height: 568 });
     assert.strictEqual(await overflow(page), 0, 'overflow at ' + width);
-    assert.deepStrictEqual(await clipped(page), [0, 0], 'ring outside its card at ' + width);
     await page.context().close();
   }
 }
-const tooSmall = (page, sel) => page.$$eval(sel, (els) => els.filter(e => e.offsetParent).map(e => { const r = e.getBoundingClientRect(); return [e.id || e.textContent.trim() || e.getAttribute('aria-label'), Math.round(r.width), Math.round(r.height)]; }).filter(x => x[1] < 44 || x[2] < 44));
+const tooSmall = (page, sel) => page.$$eval(sel, (els) => els.filter(e => e.offsetParent || e.closest('#choice')).map(e => { const r = e.getBoundingClientRect(); return [e.id || e.textContent.trim() || e.getAttribute('aria-label'), Math.round(r.width), Math.round(r.height)]; }).filter(x => x[1] < 44 || x[2] < 44));
 async function webTouchSize() {
   const page = await app();
-  assert.deepStrictEqual(await tooSmall(page, 'nav button, .scene, .ring, .pill2'), []);
-  const small = await tooSmall(page, '#colors button, #target button, #modes button, #fx button');
-  await page.tap('nav button[data-p=sync]');
+  assert.deepStrictEqual(await tooSmall(page, '#choice button, .round, .lamp, #more'), []);
+  const small = await tooSmall(page, '#colors button, #levels button');
+  await page.tap('#gear');
   const sw = await tooSmall(page, '.sw');
   setup(await page.locator('.sw').count() === 4, 'switches missing');
   await knownGap('F-WEB-07', async () => assert.deepStrictEqual([...small, ...sw], [], `${small.length + sw.length} controls under 44x44`));
@@ -450,7 +441,7 @@ async function knownGap(finding, wanted) {
 }
 
 const cases = [webPages, webLampControls, webScenes, webSyncSwitches, webSafeQuery, webPairing, webPairCodeStays, webPairRefused, webAccessRemoved, webAccessRefused,
-  webAccessRestored, webOffline, webPolling, webOneLamp, webOneLampTarget, webSteps, webMovie, webNamesEscaped, webNameCannotStealToken, webNames, webSwitchNames, webThemes,
+  webAccessRestored, webOffline, webPolling, webOneLamp, webOneLampTarget, webSteps, webMovie, webNamesEscaped, webNameCannotStealToken, webNames, webSwitchNames, webThemes, webOutsideColour,
   webInstall, webSmallScreen, webTouchSize, pageControls, pageWifi, pageNamesEscaped, pageLockedSetup, pageLockedWhileOpen, pagePolling, pageNames, pageSmallScreen, pageNarrow, pageTouchSize];
 
 (async () => {

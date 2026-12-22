@@ -165,6 +165,9 @@ class RemoteServer {
       case "/api/cmd":  // lamp command passthrough, e.g. lamp=both&c=12 or mode=party; whitelisted characters only
         if (!q.TryGetValue("q", out v) || !SafeQuery.IsMatch(v)) throw new Exception("Bad command");
         hub.Cmd(v); break;
+      case "/api/choice":
+        if (!q.TryGetValue("v", out v) || (v != "auto" && v != "screen" && v != "music" && v != "colour")) throw new Exception("Bad choice");
+        hub.Choose(v); break;
       case "/api/sync": hub.SyncOn = q.TryGetValue("on", out v) && v == "1"; if (hub.SyncOn) hub.SyncMode(); hub.SaveSettings(); break;
       case "/api/music": hub.SetMusic(q.TryGetValue("on", out v) && v == "1"); break;
       case "/api/pingpong": hub.PingPong = q.TryGetValue("on", out v) && v == "1"; hub.SaveSettings(); break;
@@ -188,14 +191,15 @@ class RemoteServer {
       lamps.Add(new Dictionary<string, object> {
         { "name", names[i] }, { "on", s >= 0 }, { "power", l == null || J.Bool(l, "power") },
         { "colour", s >= 0 ? string.Format("#{0:x2}{1:x2}{2:x2}", c.R, c.G, c.B) : "#000000" },
-        { "colourName", s >= 0 ? Lamp.NameOf(s) : "" }, { "level", J.Int(l, "level") }
+        { "colourName", s >= 0 ? Lamp.NameOf(s) : "" }, { "level", J.Int(l, "level") },
+        { "found", hub.DrivenBy(hub.Single && i == 1 ? 0 : i).Count > 0 }
       });
     }
     MusicEngine m = hub.Music;
     return new Dictionary<string, object> {
       { "online", hub.Live().Count }, { "mode", J.Str(st, "mode") }, { "fx", J.Int(st, "fx") },
       { "steps", st == null ? hub.Steps : Math.Max(2, J.Int(st, "steps")) }, { "single", hub.Single },
-      { "sync", hub.SyncOn }, { "music", hub.MusicOn }, { "pingpong", hub.PingPong }, { "cover", hub.UseCover },
+      { "choice", hub.Choice(st) }, { "doing", hub.Doing(st) }, { "sync", hub.SyncOn }, { "music", hub.MusicOn }, { "pingpong", hub.PingPong }, { "cover", hub.UseCover },
       { "bpm", m != null && m.Bpm.HasValue ? (object)Math.Round(m.Bpm.Value) : null }, { "lamps", lamps }
     };
   }

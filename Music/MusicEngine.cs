@@ -57,7 +57,7 @@ class MusicEngine : IDisposable {
   }
 
   void Loop() {
-    double nextVol = 0; float v = 0;
+    double nextVol = 0; float v = 0; int windows = 0;
     while (run) {
       try {
         double t = clock.Elapsed.TotalSeconds;
@@ -67,8 +67,8 @@ class MusicEngine : IDisposable {
           if (!flowing) { frame = new AudioFrame(0, 0, 0); if (t - lastSampleAt > 0.5) beat = new BeatTracker(rate); }
           f = frame; toBeat = beat.Bpm.HasValue && flowing ? beat.SecondsToNextBeat() : double.NaN; Bpm = beat.Bpm;
         }
-        Active = t - lastLoudAt < 2.0;      // silence or a paused video: hand the lamps back to screen sync
-        if (t >= nextVol) { v = vol.Read(); nextVol = t + 0.25; }
+        if (t >= nextVol) { v = vol.Read(); windows = AutoRule.WindowsState(); nextVol = t + 0.25; }
+        Active = AutoRule.FollowSound(t - lastLoudAt, hub.Auto, windows);   // false hands the lamps back to screen sync
         Volume = v;
         State = drops.Update(f.Bass, (f.Left + f.Right) * 0.5, t);
         if (hub.Single) { float mono = (f.Left + f.Right) * 0.5f; f = new AudioFrame(mono, mono, f.Bass); }
