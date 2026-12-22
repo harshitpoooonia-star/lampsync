@@ -12,7 +12,6 @@ public class Device {
   public string Id, Name, Token;
   public DateTime Added, LastSeen;
   public bool Enabled = true, ViewOnly;
-  public string TokenId { get { return Token.Substring(0, 8); } }   // what a board lists back to the admin
 }
 
 public class PairRequest {
@@ -32,17 +31,22 @@ public class AccessStore {
   readonly List<PairRequest> requests = new List<PairRequest>();
   readonly Dictionary<string, DateTime> lastAsk = new Dictionary<string, DateTime>();
 
-  public string AdminKey { get; private set; }
+  string secret;                                   // makes the key of each board; never leaves this laptop
+  public string AdminKey { get; private set; }     // the one shared key of older Lamp Sync versions
   public bool BlockAll { get; private set; }       // kill switch: nothing but this laptop gets through, and no new requests
-  public bool LockBoards { get; private set; }     // boards with firmware v3 are claimed by this laptop and take commands from approved devices only
+  public bool LockBoards { get; private set; }     // boards with firmware v4 are claimed by this laptop and take commands from approved devices only
   public int Version { get; private set; }          // goes up whenever the set of usable tokens changes (boards follow it)
   public event Action Changed;
 
   public AccessStore(string path, Func<byte[], byte[]> protect, Func<byte[], byte[]> unprotect) {
     this.path = path; this.protect = protect; this.unprotect = unprotect;
     LockBoards = true;
-    if (!Load() || AdminKey == null) { AdminKey = RandomHex(16); Save(); }
+    if (!Load() || AdminKey == null) { AdminKey = RandomHex(16); secret = null; }
+    if (secret == null) { secret = RandomHex(16); Save(); }
   }
+
+  // The key of one board: made from its id and the salt it was claimed with. No salt: an older Lamp Sync claimed it.
+  public string BoardKey(string id, string salt) { return string.IsNullOrEmpty(salt) ? AdminKey : Hmac(secret, id + "|" + salt).Substring(0, 32); }
 
   // ---------- admin side ----------
   public List<Device> Devices() { lock (gate) return devices.ConvertAll(delegate (Device d) { return Copy(d); }); }
@@ -73,8 +77,8 @@ public class AccessStore {
     Raise(); return true;
   }
 
-  public bool SetEnabled(string id, bool on) { return Edit(id, delegate (Device d) { d.Enabled = on; }, true); }
-  public bool SetViewOnly(string id, bool on) { return Edit(id, delegate (Device d) { d.ViewOnly = on; }, false); }
+  public bool SetEnabled(string id, bool on) { return Edit(id, delegate (Device d) { d.Enabled = on; }); }
+  public bool SetViewOnly(string id, bool on) { return Edit(id, delegate (Device d) { d.ViewOnly = on; }); }
 
   public bool Remove(string id) {
     lock (gate) { if (devices.RemoveAll(delegate (Device d) { return d.Id == id; }) == 0) return false; Version++; Save(); }
@@ -93,12 +97,12 @@ public class AccessStore {
     Raise();
   }
 
-  // Tokens the boards should accept right now.
+  // Hashes of the tokens the boards should accept right now. View only devices can't command, so their tokens stay off the boards.
   public List<string> BoardTokens() {
     lock (gate) {
       List<string> l = new List<string>();
       if (BlockAll) return l;
-      foreach (Device d in devices) if (d.Enabled && l.Count < MaxDevices) l.Add(d.Token);
+      foreach (Device d in devices) if (d.Enabled && !d.ViewOnly && l.Count < MaxDevices) l.Add(Sha256(d.Token));
       return l;
     }
   }
@@ -152,11 +156,11 @@ public class AccessStore {
   public bool IsAdmin(string key) { return !string.IsNullOrEmpty(key) && Same(AdminKey, key); }
 
   // ---------- internals ----------
-  bool Edit(string id, Action<Device> change, bool tokensChange) {
+  bool Edit(string id, Action<Device> change) {
     lock (gate) {
       Device d = devices.Find(delegate (Device x) { return x.Id == id; });
       if (d == null) return false;
-      change(d); if (tokensChange) Version++; Save();
+      change(d); Version++; Save();
     }
     Raise(); return true;
   }
@@ -178,16 +182,24 @@ public class AccessStore {
     return n.Length == 0 ? "Unnamed device" : n;
   }
 
-  static bool Same(string a, string b) {
+  public static bool Same(string a, string b) {
     if (a == null || b == null) return false;
     int diff = a.Length ^ b.Length;
     for (int i = 0; i < a.Length && i < b.Length; i++) diff |= a[i] ^ b[i];
     return diff == 0;
   }
 
+  // The key is taken as its ASCII characters, as the board does.
+  public static string Hmac(string key, string message) { using (HMACSHA256 h = new HMACSHA256(Encoding.ASCII.GetBytes(key))) return Hex(h.ComputeHash(Encoding.UTF8.GetBytes(message))); }
+  public static string Sha256(string text) { using (SHA256 h = SHA256.Create()) return Hex(h.ComputeHash(Encoding.UTF8.GetBytes(text))); }
+
   public static string RandomHex(int bytes) {
     byte[] b = new byte[bytes];
     using (RandomNumberGenerator r = RandomNumberGenerator.Create()) r.GetBytes(b);
+    return Hex(b);
+  }
+
+  static string Hex(byte[] b) {
     StringBuilder s = new StringBuilder();
     foreach (byte x in b) s.Append(x.ToString("x2"));
     return s.ToString();
@@ -207,6 +219,7 @@ public class AccessStore {
       foreach (string line in text.Split('\n')) {
         string l = line.TrimEnd('\r');
         if (l.StartsWith("admin=")) AdminKey = l.Substring(6);
+        else if (l.StartsWith("secret=") && l.Length == 39) secret = l.Substring(7);
         else if (l == "block=1") BlockAll = true;
         else if (l == "lockboards=0") LockBoards = false;
         else if (l.StartsWith("dev=")) {
@@ -217,13 +230,13 @@ public class AccessStore {
         }
       }
       return AdminKey != null && AdminKey.Length == 32;
-    } catch { devices.Clear(); AdminKey = null; return false; }   // unreadable (another Windows user, damaged): start closed, with a new admin key
+    } catch { devices.Clear(); AdminKey = secret = null; return false; }   // unreadable (another Windows user, damaged): start closed, with a new admin key
   }
 
   void Save() {
     try {
       StringBuilder s = new StringBuilder();
-      s.Append("admin=").Append(AdminKey).Append('\n').Append("block=").Append(BlockAll ? 1 : 0).Append('\n').Append("lockboards=").Append(LockBoards ? 1 : 0).Append('\n');
+      s.Append("admin=").Append(AdminKey).Append('\n').Append("secret=").Append(secret).Append('\n').Append("block=").Append(BlockAll ? 1 : 0).Append('\n').Append("lockboards=").Append(LockBoards ? 1 : 0).Append('\n');
       foreach (Device d in devices)
         s.Append("dev=").Append(d.Id).Append('\t').Append(d.Name).Append('\t').Append(d.Token).Append('\t').Append(d.Added.Ticks.ToString(CultureInfo.InvariantCulture)).Append('\t').Append(d.Enabled ? 1 : 0).Append('\t').Append(d.ViewOnly ? 1 : 0).Append('\n');
       Directory.CreateDirectory(Path.GetDirectoryName(path));

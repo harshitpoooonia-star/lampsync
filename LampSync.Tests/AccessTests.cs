@@ -30,7 +30,7 @@ public class AccessTests {
     Device d = Pair(a, "Harshit's iPhone", "192.168.1.30", T0);
     Assert.Equal(32, d.Token.Length);
     Assert.Equal(d.Id, a.Find(d.Token, T0.AddSeconds(5)).Id);
-    Assert.Contains(d.Token, a.BoardTokens());
+    Assert.Contains(AccessStore.Sha256(d.Token), a.BoardTokens());
     string tok, id = "x"; Assert.Equal("unknown", a.Status(id, T0, out tok));
   }
 
@@ -53,7 +53,7 @@ public class AccessTests {
   [Fact] public void DisablingBlockingAndRemovingCutAccessAtOnce() {
     AccessStore a = Open(Tmp());
     Device d = Pair(a, "Phone", "192.168.1.30", T0);
-    a.SetEnabled(d.Id, false); Assert.Null(a.Find(d.Token, T0)); Assert.DoesNotContain(d.Token, a.BoardTokens());
+    a.SetEnabled(d.Id, false); Assert.Null(a.Find(d.Token, T0)); Assert.DoesNotContain(AccessStore.Sha256(d.Token), a.BoardTokens());
     a.SetEnabled(d.Id, true); Assert.NotNull(a.Find(d.Token, T0));
     a.SetBlockAll(true); Assert.Null(a.Find(d.Token, T0)); Assert.Empty(a.BoardTokens());
     string why; Assert.Null(a.Request("New", "192.168.1.99", T0, out why)); Assert.NotNull(why);
@@ -64,7 +64,7 @@ public class AccessTests {
   [Fact] public void TheVersionMovesWheneverTheTokensBoardsShouldAcceptChange() {
     AccessStore a = Open(Tmp()); int v0 = a.Version;
     Device d = Pair(a, "Phone", "192.168.1.30", T0); int v1 = a.Version; Assert.True(v1 > v0);
-    a.SetViewOnly(d.Id, true); Assert.Equal(v1, a.Version);   // rights change nothing on the boards
+    a.SetViewOnly(d.Id, true); Assert.True(a.Version > v1); v1 = a.Version;   // view only tokens leave the boards
     a.SetEnabled(d.Id, false); Assert.True(a.Version > v1);
   }
 

@@ -60,7 +60,8 @@ class DevicesPage : Page {
     if (live.Count == 0) return "No boards are online, so nothing can be locked or unlocked right now.";
     StringBuilder s = new StringBuilder();
     foreach (Board b in live) {
-      string st = b.V < 3 ? "old firmware (v" + b.V + "): answers anyone on your Wi-Fi" : b.Foreign ? "locked with another admin key (see docs/access-control.md to reset)" : b.Locked ? "locked: only approved devices" : store.LockBoards ? "locking…" : "open";
+      string st = b.V < 4 ? "old firmware (v" + b.V + (b.Locked ? "): flash v4 before this app can use it" : "): answers anyone on your Wi-Fi")
+        : b.State == null ? "checking…" : b.Foreign ? "locked, and not by this laptop (see docs/access-control.md to reset)" : b.Locked ? "locked: only approved devices" : store.LockBoards ? "locking…" : "open";
       s.Append(b.Label).Append(": ").Append(st).Append('\n');
     }
     return s.ToString().TrimEnd();

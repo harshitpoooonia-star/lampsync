@@ -15,6 +15,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
@@ -213,7 +214,11 @@ class Board {
   public string Ip, Id = "", Drives = "ab";
   public int V = 1;
   public DateTime Seen;
-  public bool Locked, Foreign, Probing;   // Locked: takes commands from approved devices only. Foreign: locked with a key this laptop doesn't have.
+  public bool Locked, Probing;   // Locked: takes commands from approved devices only.
+  public string ProvenKey; public DateTime ProvenAt;   // ProvenAt is UTC
+  // The key this board has shown it holds. It counts for 10 s, as long as Live() does.
+  public string Key { get { string k = ProvenKey; return k != null && (DateTime.UtcNow - ProvenAt).TotalSeconds < 10 ? k : null; } }
+  public bool Foreign { get { return Locked && Key == null; } }   // locked, and not shown to be by this laptop
   public Dictionary<string, object> State;  // last /state, null until fetched (v1 boards have fewer fields)
   public string Label { get { return "Board " + (Id.Length > 0 ? Id : Ip); } }
   public string Url { get { return "http://" + Ip; } }
@@ -267,7 +272,7 @@ static class J {
 
 class Hub {
   public const int Port = 4210, HelloPort = 4211;
-  static volatile string adminKey;   // this laptop's key on the boards; set once the access store is open
+  const int MaxBoards = 32;   // anyone on the Wi-Fi can make up boards
   readonly ScreenSampler[] samplers = { new ScreenSampler(), new ScreenSampler() };
   readonly UdpClient tx = new UdpClient();
   readonly Dictionary<string, Board> boards = new Dictionary<string, Board>();   // by address
@@ -296,12 +301,14 @@ class Hub {
   public AccessStore Access;
   readonly Color[] lastScreen = { Color.White, Color.White };
 
-  // The admin key rides on every call to a board; boards that haven't been locked ignore it.
-  public void UseAccess(AccessStore a) { Access = a; adminKey = a.AdminKey; }
-  public static string QS(string query) {
-    string k = adminKey;
+  public void UseAccess(AccessStore a) { Access = a; }
+
+  // Every board call except /state. A board gets its own key only, and a locked one gets nothing until it has proven itself.
+  public static string Call(Board b, string path, string query, string post, int timeoutMs) {
+    string k = b.Key;
     if (k != null) query = query.Length > 0 ? query + "&k=" + k : "k=" + k;
-    return query.Length > 0 ? "?" + query : "";
+    else if (b.Locked) throw new Exception("The board has not shown that it is yours, so nothing was sent.");
+    return J.Http(b.Url + path + (query.Length > 0 ? "?" + query : ""), post, timeoutMs);
   }
 
   public void SetMusic(bool on) {
@@ -330,7 +337,7 @@ class Hub {
 
   public Hub() { LoadSettings(); tx.EnableBroadcast = true; }
 
-  public void Start() { Thread(Work); Thread(Listen); Thread(Poll); }
+  public void Start() { Thread(Work); Thread(Listen); Thread(Poll); Thread(KeepProofs); }
   static void Thread(ThreadStart f) { Thread t = new Thread(f); t.IsBackground = true; t.Start(); }
 
   // ---- screen -> lamps ----
@@ -373,10 +380,10 @@ class Hub {
 
   // Unicast to boards that are here; until one is, there is nobody to send to.
   public void SendUdp(string msg) {
-    string key = adminKey;
-    if (key != null) msg = "k=" + key + " " + msg;   // a locked board drops lines without a valid key
-    byte[] data = Encoding.ASCII.GetBytes(msg);
     foreach (Board b in Live()) {
+      string key = b.Key;
+      if (key == null && b.Locked) continue;
+      byte[] data = Encoding.ASCII.GetBytes(key == null ? msg : "k=" + key + " " + msg);
       try { tx.Send(data, data.Length, new IPEndPoint(IPAddress.Parse(b.Ip), Port)); } catch (Exception ex) { Error = ex.Message; }
     }
   }
@@ -401,17 +408,28 @@ class Hub {
 
   public void Forget(string id) { lock (boards) known.Remove(id); SaveSettings(); }
 
-  // Remember (or update) a board: one entry per board id, at its newest address.
+  // An id goes into the settings file and into the board's key, so only plain ones count.
+  static string Id(string s) { return Regex.IsMatch(s, @"^[A-Za-z0-9_-]{1,32}\z") ? s : ""; }
+
+  // Remember (or update) a board: one entry per board id, at its newest address, unless the old one has proven itself.
   Board Touch(string ip, string id) {
     lock (boards) {
       if (id.Length > 0) {
         List<string> stale = new List<string>();
-        foreach (KeyValuePair<string, Board> kv in boards) if (kv.Key != ip && kv.Value.Id == id) stale.Add(kv.Key);   // the board moved (router restart): drop its old address
+        foreach (KeyValuePair<string, Board> kv in boards) if (kv.Key != ip && kv.Value.Id == id && kv.Value.Key == null) stale.Add(kv.Key);   // the board moved (router restart): drop its old address
         foreach (string s in stale) boards.Remove(s);
       }
       Board b;
-      if (!boards.TryGetValue(ip, out b)) { b = new Board { Ip = ip }; boards[ip] = b; }
-      if (id.Length > 0) b.Id = id;
+      if (!boards.TryGetValue(ip, out b)) {
+        b = new Board { Ip = ip };
+        if (boards.Count >= MaxBoards) {   // the one quiet the longest makes room
+          Board old = null;
+          foreach (Board x in boards.Values) if (x.Key == null && (old == null || x.Seen < old.Seen)) old = x;
+          if (old != null) boards.Remove(old.Ip);
+        }
+        if (boards.Count < MaxBoards) boards[ip] = b;
+      }
+      if (id.Length > 0 && id != b.Id) { b.Id = id; b.ProvenKey = null; }
       b.Seen = DateTime.Now;
       return b;
     }
@@ -425,8 +443,21 @@ class Hub {
       string now = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
       if (!known.TryGetValue(b.Id, out old) || old[0] != b.Ip) save = true;
       known[b.Id] = new[] { b.Ip, now };
+      TrimKnown(b.Id);
     }
     if (save) SaveSettings();
+  }
+
+  // Keeps the saved ids to MaxBoards, dropping the ones unseen the longest. Call under lock(boards).
+  void TrimKnown(string keep) {
+    while (known.Count > MaxBoards) {
+      HashSet<string> safe = new HashSet<string> { keep };
+      foreach (Board x in boards.Values) if (x.Key != null) safe.Add(x.Id);
+      string old = null; long oldest = long.MaxValue;
+      foreach (KeyValuePair<string, string[]> kv in known) { long t; long.TryParse(kv.Value[1], out t); if (!safe.Contains(kv.Key) && t < oldest) { old = kv.Key; oldest = t; } }
+      if (old == null) return;
+      known.Remove(old);
+    }
   }
 
   void Listen() {   // hello packets: "hello id=7F3A v=3 drives=ab locked=1" (v1: "hello ip=.. drives=ab")
@@ -467,29 +498,57 @@ class Hub {
       string k = tok.Substring(0, eq), val = tok.Substring(eq + 1);
       if (k == "id") id = val; else if (k == "v") int.TryParse(val, out v); else if (k == "drives") drives = val; else if (k == "locked") locked = val == "1";
     }
-    Board b = Touch(ip, id);
+    Board b = Touch(ip, Id(id));
     lock (boards) { b.V = v; if (drives != null) b.Drives = drives; b.Locked = locked; }
     Remember(b);
   }
 
-  // Details for the UI (names, WiFi, mode, what each lamp shows), and a second way to know a board is there.
-  bool Refresh(Board b) {
+  // Details for the UI (names, WiFi, mode, what each lamp shows), a second way to know a board is there, and the board's proof
+  // that it holds its key. The key is never part of the request.
+  public bool Refresh(Board b) {
     try {
-      Dictionary<string, object> d = J.Parse(J.Http(b.Url + "/state" + QS(""), null, 1500));
-      if (d == null) return false;
-      string id = J.Str(d, "id");
-      lock (boards) {
-        b.State = d; b.Seen = DateTime.Now;
-        if (id.Length > 0) b.Id = id;
-        int v = J.Int(d, "v"); if (v > 0) b.V = v;
-        string dr = J.Str(d, "drives"); if (dr.Length > 0) b.Drives = dr;
-        b.Locked = J.Bool(d, "locked");
-        b.Foreign = b.Locked && J.Get(d, "lamps") == null;   // locked, and it doesn't accept this laptop's key
+      Dictionary<string, object> d = null;
+      for (int i = 0; i < 2; i++) {   // again when it has just proven itself: now it gets the read code and shows its details
+        string had = b.Key, nonce = AccessStore.RandomHex(16), key = null;
+        d = J.Parse(J.Http(b.Url + "/state?n=" + nonce + (had == null ? "" : "&a=" + AccessStore.Hmac(had, "read|" + nonce)), null, 1500));
+        if (d == null) { b.ProvenKey = null; return false; }
+        string id = Id(J.Str(d, "id"));
+        if (Access != null && id.Length > 0) {
+          string k = Access.BoardKey(id, J.Str(d, "salt"));
+          if (AccessStore.Same(AccessStore.Hmac(k, nonce + "|" + b.Ip), J.Str(d, "proof"))) key = k;
+        }
+        lock (boards) {
+          b.State = d; b.Seen = DateTime.Now;
+          if (id.Length > 0) b.Id = id;
+          int v = J.Int(d, "v"); if (v > 0) b.V = v;
+          string dr = J.Str(d, "drives"); if (dr.Length > 0) b.Drives = dr;
+          b.Locked = J.Bool(d, "locked");
+          if (key != null) b.ProvenAt = DateTime.UtcNow;
+          b.ProvenKey = key;
+        }
+        if (key == null || J.Get(d, "lamps") != null) break;
       }
       Remember(b);
       int bs = J.Int(d, "steps"); if (bs > 0 && bs != Steps) CmdTo(b, "steps=" + Steps);   // this app is the source of truth
       return true;
-    } catch { return false; }
+    } catch (WebException) { return false; }   // no answer: the last proof runs out by itself
+    catch (IOException) { return false; }
+    catch { b.ProvenKey = null; return false; }   // an answer, but not a board's
+  }
+
+  void Probe(Board b) {
+    if (b.Probing) return;
+    b.Probing = true; ThreadPool.QueueUserWorkItem(delegate { try { Refresh(b); } finally { b.Probing = false; } });
+  }
+
+  // Poll asks one board after another, so made-up boards that never answer could hold it past a proof's 10 s. This doesn't wait for them.
+  void KeepProofs() {
+    while (Running) {
+      List<Board> proven;
+      lock (boards) proven = new List<Board>(boards.Values).FindAll(delegate (Board b) { return b.ProvenKey != null; });
+      foreach (Board b in proven) if ((DateTime.UtcNow - b.ProvenAt).TotalSeconds > 4) Probe(b);
+      System.Threading.Thread.Sleep(1000);
+    }
   }
 
   void Poll() {
@@ -500,10 +559,7 @@ class Hub {
         if (round++ % 4 == 0) {   // every ~6 s: boards that went quiet but may still answer, and a search if some are missing
           List<Board> quiet;
           lock (boards) quiet = new List<Board>(boards.Values);
-          foreach (Board b in quiet) {
-            Board bb = b;
-            if ((DateTime.Now - bb.Seen).TotalSeconds >= 10 && !bb.Probing) { bb.Probing = true; ThreadPool.QueueUserWorkItem(delegate { try { Refresh(bb); } finally { bb.Probing = false; } }); }
-          }
+          foreach (Board b in quiet) if ((DateTime.Now - b.Seen).TotalSeconds >= 10) Probe(b);
           MaybeSweep();
         }
       } catch { }
@@ -522,9 +578,9 @@ class Hub {
     ThreadPool.QueueUserWorkItem(delegate {
       try {
         int before = Live().Count;
-        Dictionary<string, Dictionary<string, object>> found = BoardFinder.Sweep(QS, delegate { return Running; });
+        Dictionary<string, Dictionary<string, object>> found = BoardFinder.Sweep(delegate { return Running; });
         foreach (KeyValuePair<string, Dictionary<string, object>> kv in found) {
-          Board b = Touch(kv.Key, J.Str(kv.Value, "id"));
+          Board b = Touch(kv.Key, Id(J.Str(kv.Value, "id")));
           Refresh(b);
         }
         fruitlessSweeps = Live().Count > before ? 0 : fruitlessSweeps + 1;
@@ -537,9 +593,9 @@ class Hub {
   public void Cmd(string query) {  // lamp control: every board gets it (idempotent, so peer forwarding doubling up is harmless)
     foreach (Board b in Live()) CmdTo(b, query);
   }
-  public void Config(Board b, string query) { ThreadPool.QueueUserWorkItem(delegate { try { J.Http(b.Url + "/config" + QS(query), null, 2000); } catch { } }); }
+  public void Config(Board b, string query) { ThreadPool.QueueUserWorkItem(delegate { try { Call(b, "/config", query, null, 2000); } catch { } }); }
   public void ConfigAll(string query) { foreach (Board b in Live()) Config(b, query); }
-  public void CmdTo(Board b, string query) { ThreadPool.QueueUserWorkItem(delegate { try { J.Http(b.Url + "/cmd" + QS(query), null, 2000); } catch { } }); }   // steps/calib are lamp commands: /config ignores them
+  public void CmdTo(Board b, string query) { ThreadPool.QueueUserWorkItem(delegate { try { Call(b, "/cmd", query, null, 2000); } catch { } }); }   // steps/calib are lamp commands: /config ignores them
 
   // Everything on, in screen mode: what "Screen sync" and the Screen button mean. (A lamp left switched off, say by a phone, would otherwise stay dark.)
   public void SyncMode() { Cmd("mode=sync&lamp=both&power=1"); }
@@ -555,7 +611,7 @@ class Hub {
 
   public string[] Names() {
     object[] n = J.Get(AnyState(), "names") as object[];
-    return n != null && n.Length == 2 ? new string[] { n[0].ToString(), n[1].ToString() } : new string[] { "Left", "Right" };
+    return n != null && n.Length == 2 ? new string[] { n[0] as string ?? "Left", n[1] as string ?? "Right" } : new string[] { "Left", "Right" };
   }
 
   public List<Board> DrivenBy(int lamp) {
@@ -584,7 +640,7 @@ class Hub {
   // ---- board WiFi over HTTP ----
   public static List<Net> ScanBoard(Board b) {
     for (int k = 0; k < 20; k++) {
-      Dictionary<string, object> d = J.Parse(J.Http(b.Url + "/scan" + QS(""), null, 4000));
+      Dictionary<string, object> d = J.Parse(Call(b, "/scan", "", null, 4000));
       if (d != null && d.ContainsKey("nets")) return Net.From(d["nets"]);
       System.Threading.Thread.Sleep(700);
     }
@@ -592,14 +648,14 @@ class Hub {
   }
 
   public static Result ConnectBoard(Board b, string ssid, string pass) {
-    J.Http(b.Url + "/wifi" + QS(""), "ssid=" + J.Q(ssid) + "&pass=" + J.Q(pass), 4000);  // throws with the board's reason if it refuses
+    Call(b, "/wifi", "", "ssid=" + J.Q(ssid) + "&pass=" + J.Q(pass), 4000);  // throws with the board's reason if it refuses
     // The board drops off this network while it tries the new one (up to 15 s): silence means "still trying", not success.
     DateTime end = DateTime.Now.AddSeconds(32);
     bool silent = false;
     while (DateTime.Now < end) {
       System.Threading.Thread.Sleep(1000);
       Dictionary<string, object> d;
-      try { d = J.Parse(J.Http(b.Url + "/wifistatus" + QS(""), null, 1500)); } catch { silent = true; continue; }
+      try { d = J.Parse(Call(b, "/wifistatus", "", null, 1500)); } catch { silent = true; continue; }
       string r = J.Str(d, "result");
       if (r.StartsWith("ok")) return new Result(true, "Connected to " + ssid + ".");
       if (r == "fail") return new Result(false, "Couldn't connect to " + ssid + ". Check the password, and that it's a 2.4 GHz network. The board is back on its old network.");
@@ -626,7 +682,7 @@ class Hub {
         if (line.StartsWith("board=")) {   // board=ID,ADDRESS,LASTSEEN: forget boards unseen for two weeks
           string[] p = line.Substring(6).Split(',');
           long t;
-          if (p.Length == 3 && p[0].Length > 0 && long.TryParse(p[2], out t) && DateTimeOffset.UtcNow.ToUnixTimeSeconds() - t < 14 * 86400) known[p[0]] = new[] { p[1], p[2] };
+          if (p.Length == 3 && Id(p[0]).Length > 0 && long.TryParse(p[2], out t) && DateTimeOffset.UtcNow.ToUnixTimeSeconds() - t < 14 * 86400) known[p[0]] = new[] { p[1], p[2] };
         }
         if (line.StartsWith("steps=")) { int n; if (int.TryParse(line.Substring(6), out n)) Steps = BrightnessSteps.Clamp(n); }
         if (line.StartsWith("delay=")) { int d; if (int.TryParse(line.Substring(6), out d)) SoundDelayMs = Math.Max(0, Math.Min(500, d)); }
@@ -639,6 +695,7 @@ class Hub {
           if (ok) Regions[i] = new RectangleF(f[0], f[1], f[2], f[3]);
         }
       }
+      lock (boards) TrimKnown(null);
     } catch { }
   }
 
@@ -1613,7 +1670,7 @@ class BoardsPage : Page {
     StringBuilder sig = new StringBuilder();
     foreach (Board b in live) {
       Dictionary<string, object> s = b.State;
-      sig.Append(b.Ip + b.Id + b.V + b.Drives + J.Str(s, "irpow") + J.Str(s, "ssid") + UI.Signal(J.Int(s, "rssi")) + string.Join("/", hub.Names()) + (s == null) + ";");
+      sig.Append(b.Ip + b.Id + b.V + b.Foreign + b.Drives + J.Str(s, "irpow") + J.Str(s, "ssid") + UI.Signal(J.Int(s, "rssi")) + string.Join("/", hub.Names()) + (s == null) + ";");
     }
     if (sig.ToString() == shown) return;  // rebuild only when something changed, so buttons don't flicker
     shown = sig.ToString();
@@ -1638,8 +1695,9 @@ class BoardsPage : Page {
     c.Add(UI.Label(b.Label, UI.Big, UI.Text)).Location = new Point(UI.D(20), UI.D(14));
     string meta = !v2 ? "Old firmware (v1): flash lamp_hub v2 to set it up from here."
       : s == null ? b.Ip + " · reading details…"
+      : b.Foreign ? (b.V < 4 ? "Old firmware (v" + b.V + "): flash v4 before this app can use it." : "Locked, and not by this laptop (see docs/access-control.md to reset).")
       : "WiFi " + J.Str(s, "ssid") + " · signal " + UI.Signal(J.Int(s, "rssi")).ToLower() + " · " + b.Ip + " · firmware v" + b.V;
-    c.Add(UI.Label(meta, UI.Small, v2 ? UI.Dim : UI.Warn)).Location = new Point(UI.D(22), UI.D(50));
+    c.Add(UI.Label(meta, UI.Small, v2 && !b.Foreign ? UI.Dim : UI.Warn)).Location = new Point(UI.D(22), UI.D(50));
     c.Add(UI.Label("IR LED POINTS AT", UI.H2, UI.Dim)).Location = new Point(UI.D(22), UI.D(106));
     string[] opts = { "a", "b", "ab" };
     string[] labels = { names[0] + " · GPIO13", names[1] + " · GPIO27", "Both · GPIO13 + 27" };
