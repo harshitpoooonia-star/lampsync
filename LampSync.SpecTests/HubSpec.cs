@@ -379,9 +379,9 @@ public class HubSpec {
   }
 
   // ---- settings ----
-  static readonly string[] SettingKeys = { "sync", "single", "music", "pingpong", "cover", "delay", "hotkey", "steps", "voice", "loud", "loudmode", "loudsens", "mic", "board", "ra", "rb" };
+  static readonly string[] SettingKeys = { "sync", "single", "music", "auto", "pingpong", "cover", "delay", "hotkey", "steps", "voice", "loud", "loudmode", "loudsens", "mic", "board", "ra", "rb" };
   static string Dump(Hub h) {
-    List<string> l = new List<string> { "" + h.SyncOn, "" + h.Single, "" + h.MusicOn, "" + h.PingPong, "" + h.UseCover, "" + h.VoiceOn, "" + h.LoudOn, "" + h.LoudToggle,
+    List<string> l = new List<string> { "" + h.SyncOn, "" + h.Single, "" + h.MusicOn, "" + h.Auto, "" + h.PingPong, "" + h.UseCover, "" + h.VoiceOn, "" + h.LoudOn, "" + h.LoudToggle,
       "" + h.LoudSens, h.MicId, h.Hotkey, "" + h.Steps, "" + h.SoundDelayMs };
     List<string> k = new List<string>(); foreach (KeyValuePair<string, string[]> kv in Known(h)) k.Add(kv.Key + "," + kv.Value[0] + "," + kv.Value[1]);
     k.Sort(); l.AddRange(k); return string.Join("|", l.ToArray());
@@ -392,7 +392,7 @@ public class HubSpec {
     Func<bool> coin = () => r.Next(2) == 0;
     for (int i = 0; i < N; i++) {
       Hub h = Fresh(path);
-      h.SyncOn = coin(); h.Single = coin(); h.MusicOn = coin(); h.PingPong = coin(); h.UseCover = coin(); h.VoiceOn = coin(); h.LoudOn = coin(); h.LoudToggle = coin();
+      h.SyncOn = coin(); h.Single = coin(); h.MusicOn = coin(); h.Auto = coin(); h.PingPong = coin(); h.UseCover = coin(); h.VoiceOn = coin(); h.LoudOn = coin(); h.LoudToggle = coin();
       h.LoudSens = r.Next(101); h.Steps = r.Next(2, 11); h.SoundDelayMs = r.Next(501);
       h.MicId = coin() ? "" : "{0.0.1}.{mic=" + r.Next() + ", é}"; h.Hotkey = coin() ? "Ctrl+Alt+L" : "Shift+Win+F" + r.Next(1, 13);
       for (int k = r.Next(4); k > 0; k--) Known(h)["B" + r.Next(1000)] = new[] { "10.0.0." + r.Next(255), "" + (Unix() - r.Next(13 * 86400)) };
@@ -406,7 +406,7 @@ public class HubSpec {
       }
       List<string> keys = new List<string>(); foreach (string line in File.ReadAllLines(path)) keys.Add(line.Substring(0, line.IndexOf('=')));
       foreach (string k in keys) Assert.Contains(k, SettingKeys);
-      Assert.True(keys.Count == 15 + Known(h).Count, why);
+      Assert.True(keys.Count == 16 + Known(h).Count, why);
       Assert.False(File.Exists(path + ".tmp"), why);
     }
   }

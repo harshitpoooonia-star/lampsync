@@ -292,6 +292,8 @@ class Hub {
   public volatile int Steps = BrightnessSteps.Default;   // brightness levels on the lamp; pushed to the board, which steps one level per press
   public volatile int SoundDelayMs = 0;
   public string Hotkey = "Ctrl+Alt+L";
+  public volatile bool Auto;          // music sync that steps aside for silence and full screen (Music/AutoRule.cs)
+  public bool ChoiceSaved;            // false until this laptop has stored a choice: the app then starts in Auto
   public MusicEngine Music;
   // voice control and loud-sound reaction (see Listen/): off until the user turns them on
   public volatile bool VoiceOn, LoudOn, LoudToggle = true;
@@ -311,13 +313,41 @@ class Hub {
     return J.Http(b.Url + path + (query.Length > 0 ? "?" + query : ""), post, timeoutMs);
   }
 
-  public void SetMusic(bool on) {
-    MusicOn = on;
+  public void SetMusic(bool on, bool auto = false) {
+    MusicOn = on; Auto = on && auto;
     try {
       if (on) { if (Music == null) Music = new MusicEngine(this); Music.Start(); }
       else if (Music != null) Music.Stop();
     } catch (Exception ex) { Error = "Music: " + ex.Message; MusicOn = false; }
     SaveSettings();
+  }
+
+  // The home screen's four choices: "auto", "screen", "music", "colour". All but Colour mean screen mode on the boards.
+  public void Choose(string c) {
+    if (c == "colour") { SetMusic(false); Cmd("mode=colour&lamp=both&power=1"); return; }
+    SyncOn = true;
+    SetMusic(c != "screen", c == "auto");   // saves
+    SyncMode();
+  }
+
+  public string Choice(Dictionary<string, object> st) {
+    string mode = J.Str(st, "mode");
+    if (mode.Length > 0 && mode != "sync") return "colour";
+    if (MusicOn) return Auto ? "auto" : "music";
+    return SyncOn ? "screen" : "";
+  }
+
+  // One line that says what the lamps are doing right now.
+  public string Doing(Dictionary<string, object> st) {
+    if (st == null) return "Looking for your lamps…";
+    switch (J.Str(st, "mode")) {
+      case "colour": return "Your colour";
+      case "rainbow": return "Rainbow";
+      case "party": return "Party";
+      case "fx": return "Effect";
+    }
+    if (MusicOn && Music != null && Music.Active) return "Following the music";
+    return SyncOn ? "Following the screen" : "Screen sync is off";
   }
 
   // Start, change or stop the microphone features to match VoiceOn / LoudOn (slow: runs in the background).
@@ -589,6 +619,8 @@ class Hub {
     });
   }
 
+  public void Search() { fruitlessSweeps = 0; lastSweep = DateTime.MinValue; }   // look for missing boards now, not after the back-off
+
   // ---- commands ----
   public void Cmd(string query) {  // lamp control: every board gets it (idempotent, so peer forwarding doubling up is harmless)
     foreach (Board b in Live()) CmdTo(b, query);
@@ -672,6 +704,7 @@ class Hub {
         if (line == "sync=0") SyncOn = false;
         if (line == "single=1") Single = true;
         if (line == "music=1") MusicOn = true;
+        if (line.StartsWith("auto=")) { ChoiceSaved = true; Auto = line == "auto=1"; }
         if (line == "pingpong=1") PingPong = true;
         if (line == "cover=1") UseCover = true;
         if (line == "voice=1") VoiceOn = true;
@@ -702,7 +735,7 @@ class Hub {
   public void SaveSettings() {
     lock (saveLock) try {
       Directory.CreateDirectory(Path.GetDirectoryName(settingsPath));
-      List<string> lines = new List<string> { "sync=" + (SyncOn ? 1 : 0), "single=" + (Single ? 1 : 0), "music=" + (MusicOn ? 1 : 0), "pingpong=" + (PingPong ? 1 : 0), "cover=" + (UseCover ? 1 : 0), "delay=" + SoundDelayMs, "hotkey=" + Hotkey, "steps=" + Steps,
+      List<string> lines = new List<string> { "sync=" + (SyncOn ? 1 : 0), "single=" + (Single ? 1 : 0), "music=" + (MusicOn ? 1 : 0), "auto=" + (Auto ? 1 : 0), "pingpong=" + (PingPong ? 1 : 0), "cover=" + (UseCover ? 1 : 0), "delay=" + SoundDelayMs, "hotkey=" + Hotkey, "steps=" + Steps,
         "voice=" + (VoiceOn ? 1 : 0), "loud=" + (LoudOn ? 1 : 0), "loudmode=" + (LoudToggle ? "toggle" : "colour"), "loudsens=" + LoudSens, "mic=" + MicId };
       lock (boards) foreach (KeyValuePair<string, string[]> kv in known) lines.Add("board=" + kv.Key + "," + kv.Value[0] + "," + kv.Value[1]);
       for (int i = 0; i < 2; i++) {
@@ -887,13 +920,13 @@ class Btn : Control {
       return;
     }
     Color fill, text = UI.Text;
-    if (Nav) { fill = Selected ? Color.FromArgb(60, 120, 120, 128) : on ? Color.FromArgb(34, 120, 120, 128) : BackColor; if (Selected) text = UI.Acc; }
+    if (Nav) { fill = Selected ? Color.FromArgb(60, 120, 120, 128) : on ? Color.FromArgb(34, 120, 120, 128) : BackColor; text = Selected ? UI.Acc : ForeColor; }
     else if (Primary || Selected) { fill = down ? ControlPaint.Dark(UI.Acc, 0.1f) : on ? ControlPaint.Light(UI.Acc, 0.15f) : UI.Acc; }
     else fill = down ? UI.Hover : on ? UI.Hover : UI.Card2;
     if (!Enabled) { text = UI.Dim; if (Primary || Selected) fill = UI.Card2; }
     using (GraphicsPath p = UI.Round(r, Nav ? UI.D(10) : r.Height / 2))
     using (SolidBrush b = new SolidBrush(fill)) g.FillPath(b, p);
-    TextFormatFlags f = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | (Nav ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter);
+    TextFormatFlags f = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | (Nav ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter);
     Rectangle tr = Nav ? new Rectangle(UI.D(14), 0, Width - UI.D(20), Height) : ClientRectangle;
     TextRenderer.DrawText(g, Text, Font, tr, text, f);
   }
@@ -981,6 +1014,7 @@ class Card : Panel {  // grouped-inset card with a faint glass sheen: lighter to
 
 class Orb : Control {  // a lamp, drawn: glowing in its colour, dark when off
   public int Button = -2;
+  public bool Chosen;        // ringed: colour and brightness apply to this lamp
   public float Level = -1;   // 0..1 brightness drawn as a ring around the lamp (like an Activity ring); -1 = no ring
   public Orb() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true); }
   protected override void OnPaint(PaintEventArgs e) {
@@ -1000,6 +1034,7 @@ class Orb : Control {  // a lamp, drawn: glowing in its colour, dark when off
       using (Pen tr = new Pen(Color.FromArgb(60, 120, 120, 128), ring)) g.DrawEllipse(tr, rr);
       if (lit) using (Pen pg = new Pen(c, ring) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawArc(pg, rr, -90, Math.Max(8f, Level * 360f));
     }
+    if (Chosen) using (Pen ch = new Pen(UI.Text, UI.D(2))) g.DrawEllipse(ch, UI.D(2), UI.D(2), Width - UI.D(5), Height - UI.D(5));
     int m = Width / 4;
     RectangleF cube = new RectangleF(m, m, Width - 2 * m, Height - 2 * m);
     using (GraphicsPath p = UI.Round(cube, UI.D(12))) {
@@ -1582,7 +1617,7 @@ class MusicPage : Page {
     single.Text = hub.Single ? "One IR LED reaches both lamps, so left/right and ping-pong show the same on both. Add a second LED (GPIO27) to separate them." : "";
     if (!hub.MusicOn || m == null) { info.Text = "Music sync is off: the lamps follow the screen."; return; }
     string cov = hub.UseCover ? (m.HasCover ? "cover colours in use" : "no cover found, using the screen") : "";
-    info.Text = (m.HasDevice ? (m.Active ? "Listening" : "No sound playing: lamps follow the screen") : "No audio device: lamps follow the screen")
+    info.Text = (m.HasDevice ? (m.Active ? "Listening" : "Lamps follow the screen") : "No audio device: lamps follow the screen")
       + (m.Bpm.HasValue ? " · " + (int)Math.Round(m.Bpm.Value) + " BPM" : " · no steady beat") + " · " + m.State
       + " · volume " + (int)Math.Round(m.Volume * 100) + "%" + (cov.Length > 0 ? " · " + cov : "")
       + (m.SendFailures > 0 ? " · " + m.SendFailures + " sends failed (board unreachable?)" : "");
@@ -1797,6 +1832,8 @@ class MainForm : DarkForm {
   readonly Panel content = new Panel { Dock = DockStyle.Fill, BackColor = UI.Bg };
   readonly Page[] pages;
   public readonly MusicPage musicPage;
+  readonly HomePage home;
+  public bool AtHome { get { return home.Visible; } }
   readonly DevicesPage devicesPage;
   readonly AccessStore access;
   readonly string[] navNames;
@@ -1808,15 +1845,15 @@ class MainForm : DarkForm {
 
   public MainForm(Hub hub, RemoteServer remote, AccessStore access) {
     this.hub = hub;
-    Text = "Lamp Sync"; StartPosition = FormStartPosition.CenterScreen;
-    ClientSize = new Size(UI.D(1060), UI.D(720)); MinimumSize = new Size(UI.D(980), UI.D(700));
+    Text = "Lamp Sync"; StartPosition = FormStartPosition.Manual;
     musicPage = new MusicPage(hub);
     devicesPage = new DevicesPage(hub, access, remote);
     pages = new Page[] { new LampsPage(hub), new ScreenPage(hub), musicPage, new ListenPage(hub), new BoardsPage(hub), devicesPage, new PhonePage(hub, remote, access) };
     navNames = new[] { "Lamps", "Screen area", "Music", "Voice & Sound", "Boards", "Devices", "Phone" };
     this.access = access;
     side.Width = UI.D(240);
-    Label logo = UI.Label("Lamp Sync", UI.Big, UI.Text); logo.Location = new Point(UI.D(24), UI.D(26)); side.Controls.Add(logo);
+    Btn back = new Btn("‹  Back to lamps") { BackColor = UI.Side, Nav = true, ForeColor = UI.Acc };
+    back.SetBounds(UI.D(12), UI.D(24), UI.D(216), UI.D(38)); back.Click += delegate { ShowHome(); }; side.Controls.Add(back);
     nav = new Btn[pages.Length];
     for (int i = 0; i < pages.Length; i++) {
       int k = i;
@@ -1839,18 +1876,47 @@ class MainForm : DarkForm {
       sync.Location = new Point(UI.D(22), startup.Top - UI.D(36));
     };
     side.Paint += delegate (object s, PaintEventArgs e) { using (Pen p = new Pen(Color.FromArgb(70, 255, 255, 255))) e.Graphics.DrawLine(p, side.Width - 1, 0, side.Width - 1, side.Height); };
+    home = new HomePage(hub, access) { Visible = false };
+    home.OpenSettings += delegate (int page) { Show(page); };
+    home.AlertChanged += delegate { if (home.Visible) SizeHome(); };
+    content.Controls.Add(home);
     Controls.Add(content); Controls.Add(side);
     timer.Tick += delegate { Tick(); };
-    Show(0);
+    ShowHome();
+  }
+
+  void ShowHome() {
+    foreach (Page p in pages) p.Visible = false;
+    side.Visible = false; home.Visible = true;
+    if (WindowState == FormWindowState.Maximized) WindowState = FormWindowState.Normal;
+    MaximizeBox = false; MinimumSize = Size.Empty;
+    home.Tick();   // first: the alert it finds is part of the height
+    ClientSize = new Size(UI.D(HomePage.W), UI.D(HomePage.H) + home.AlertHeight);
+    Rectangle a = Screen.FromControl(this).WorkingArea;   // bottom right, by the tray
+    Location = new Point(a.Right - Width - UI.D(12), Math.Max(a.Top, a.Bottom - Height - UI.D(12)));
+  }
+
+  // An alert opens above the panel, so nothing already under the mouse moves.
+  void SizeHome() {
+    int h = UI.D(HomePage.H) + home.AlertHeight, grow = h - ClientSize.Height;
+    ClientSize = new Size(ClientSize.Width, h);
+    Top = Math.Max(Screen.FromControl(this).WorkingArea.Top, Top - grow);
   }
 
   void Show(int k) {
+    if (home.Visible) {
+      home.Visible = false; side.Visible = true; MaximizeBox = true;
+      ClientSize = new Size(UI.D(1060), UI.D(720)); MinimumSize = new Size(UI.D(980), UI.D(700));
+      Rectangle a = Screen.FromControl(this).WorkingArea;
+      Location = new Point(a.Left + Math.Max(0, (a.Width - Width) / 2), a.Top + Math.Max(0, (a.Height - Height) / 2));
+    }
     for (int i = 0; i < pages.Length; i++) { pages[i].Visible = i == k; nav[i].Select(i == k); }
     pages[k].Tick();
   }
 
   void Tick() {
     if (!Visible || WindowState == FormWindowState.Minimized) return;
+    if (home.Visible) home.Tick();
     foreach (Page p in pages) if (p.Visible) p.Tick();
     int waiting = access.Pending(DateTime.UtcNow).Count;   // a badge on Devices while somebody is asking
     string dn = waiting > 0 ? "Devices (" + waiting + ")" : "Devices";
@@ -1872,6 +1938,7 @@ class MainForm : DarkForm {
   protected override void OnFormClosing(FormClosingEventArgs e) {
     if (e.CloseReason == CloseReason.UserClosing) {  // keep syncing from the tray
       e.Cancel = true; Hide(); timer.Stop();
+      ShowHome();   // the tray always opens the small panel
       if (!told && Closed2 != null) { told = true; Closed2(); }
     }
     base.OnFormClosing(e);
@@ -1906,7 +1973,7 @@ class TrayApp : ApplicationContext {
       try {
         form.BeginInvoke((MethodInvoker)delegate {
           tray.ShowBalloonTip(15000, "A device wants to control your lamps", r.Name + " (" + r.Ip + "), code " + r.Code + ". Click here to approve or deny.", ToolTipIcon.Warning);
-          if (form.Visible) form.ShowDevices();
+          if (form.Visible && !form.AtHome) form.ShowDevices();   // the home screen shows the request itself
         });
       } catch { }
     };
@@ -1936,7 +2003,8 @@ class TrayApp : ApplicationContext {
     RegisterHotkey();
     hub.Start();
     boardLock.Start();
-    if (hub.MusicOn) hub.SetMusic(true);
+    if (!hub.ChoiceSaved) { hub.SyncOn = true; hub.SetMusic(true, true); }   // no screen command yet: a board keeps the mode it was left in
+    else if (hub.MusicOn) hub.SetMusic(true, hub.Auto);
     if (hub.VoiceOn || hub.LoudOn) hub.ApplyListen();
     if (openWindow) form.Bring();
   }

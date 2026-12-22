@@ -52,7 +52,7 @@ public class ClientsSpec {
   }
 
   [Fact] public void WebColoursMatchTheLaptopAndVoiceNamesDifferOnlyByHyphen() {
-    var web = Regex.Matches(Cut(Web, "const COLORS=[", "];"), @"\[(\d+),'(#\w+)'\]");
+    var web = Regex.Matches(Cut(Web, "const COLORS=[", "];"), @"\[(\d+),'(#\w+)','");
     Assert.Equal(16, web.Count);
     foreach (Match m in web) Assert.Equal(Hex(Lamp.Shade[int.Parse(m.Groups[1].Value)]), m.Groups[2].Value);
     Assert.Equal(Buttons.Select(b => Lamp.Name[b].Replace('-', ' ')), All(Cut(Voice, "ColourNames = {", "}"), "\"([^\"]+)\""));
@@ -73,7 +73,7 @@ public class ClientsSpec {
   }
 
   // ---------- paths and field names, read from both sides ----------
-  static string SwitchList() { return "'sync'" + Cut(Web, "for(const k of['sync'", "]"); }
+  static string SwitchList() { return "'pingpong'" + Cut(Web, "for(const k of['pingpong'", "]"); }
   static List<string> ServerPaths() { return Sorted(All(Server, "\"(/api/[a-z/]+)\"")); }
   static List<string> WebPaths() {
     return Sorted(All(Web, @"api\('(\w+)'").Concat(All(SwitchList(), @"'(\w+)'")).Select(c => "/api/" + c).Concat(All(Web, @"'(/api/[a-z][a-z/]*)[?']")));
@@ -84,7 +84,7 @@ public class ClientsSpec {
   }
 
   [Fact] public void EveryPathAClientCallsIsOnTheServer() {
-    Assert.Equal(new[] { "/api/cmd", "/api/cover", "/api/music", "/api/pair", "/api/pair/status", "/api/pingpong", "/api/state", "/api/sync" }, WebPaths());
+    Assert.Equal(new[] { "/api/choice", "/api/cmd", "/api/cover", "/api/pair", "/api/pair/status", "/api/pingpong", "/api/power", "/api/state" }, WebPaths());
     Assert.Equal(new[] { "/api/cmd", "/api/cover", "/api/music", "/api/pingpong", "/api/power", "/api/state", "/api/sync" }, IosPaths());
     Assert.Empty(WebPaths().Concat(IosPaths()).Except(ServerPaths()));
   }
@@ -95,11 +95,11 @@ public class ClientsSpec {
       var lamp = (Dictionary<string, object>)((object[])json["lamps"])[0];
       var web = Sorted(All(Web, @"\bS\.(\w+)").Concat(All(SwitchList(), @"'(\w+)'")));
       Assert.Empty(web.Except(json.Keys));
-      Assert.Equal(Sorted(lamp.Keys), Sorted(All(Web, @"\b(?:l|a|b|cur)\.(name|on|power|colour\w*|level)\b")));
+      Assert.Equal(Sorted(lamp.Keys), Sorted(All(Web, @"\b(?:l|a|b|cur)\.(name|on|power|colour\w*|level|found)\b")));
       var top = All(Cut(Api, "struct LampState: Codable, Hashable {", "var anyOn"), @"var (\w+):");
       var inner = All(Cut(Api, "struct LampInfo: Codable, Hashable {", "}"), @"var (\w+):");
-      Assert.Equal(Sorted(json.Keys.Where(k => k != "fx")), Sorted(top));   // the iPhone does not read fx
-      Assert.Equal(Sorted(lamp.Keys), Sorted(inner));
+      Assert.Equal(Sorted(json.Keys.Where(k => k != "fx" && k != "choice" && k != "doing")), Sorted(top));   // the iPhone does not read these
+      Assert.Equal(Sorted(lamp.Keys.Where(k => k != "found")), Sorted(inner));
     }
   }
 

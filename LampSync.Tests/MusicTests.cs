@@ -263,3 +263,16 @@ public class BrightnessStepsTests {
     Assert.Equal(0, BrightnessSteps.Level(-1, 5)); Assert.Equal(4, BrightnessSteps.Level(2, 5));
   }
 }
+
+public class AutoRuleTests {
+  [Xunit.Theory]
+  [Xunit.InlineData(0.5, true, 5, true)]    // sound on the desktop: follow the beat
+  [Xunit.InlineData(2.5, true, 5, false)]   // silence: back to the screen
+  [Xunit.InlineData(0.5, true, 2, false)]   // full-screen film: stay with the picture
+  [Xunit.InlineData(0.5, true, 3, false)]   // full-screen game
+  [Xunit.InlineData(0.5, false, 2, true)]   // "Music" was chosen by hand: full screen changes nothing
+  [Xunit.InlineData(0.5, true, 0, true)]    // Windows would not say: treat as not full screen
+  public void AutoPicksSoundOrScreen(double quiet, bool auto, int state, bool sound) {
+    Xunit.Assert.Equal(sound, AutoRule.FollowSound(quiet, auto, state));
+  }
+}

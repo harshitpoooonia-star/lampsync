@@ -110,11 +110,11 @@ public class ApiSpec {
       Device view = g.Device(true);
       KeyValuePair<int, string> a = g.Phone.Get("/api/state", view.Token);
       Dictionary<string, object> s = Json(a);
-      Assert.Equal("online,mode,fx,steps,single,sync,music,pingpong,cover,bpm,lamps", Keys(s));
+      Assert.Equal("online,mode,fx,steps,single,choice,doing,sync,music,pingpong,cover,bpm,lamps", Keys(s));
       Assert.Equal(1, s["online"]); Assert.Equal("colour", s["mode"]); Assert.Equal(23, s["fx"]); Assert.Equal(5, s["steps"]); Assert.Null(s["bpm"]);
       object[] lamps = (object[])s["lamps"]; Assert.Equal(2, lamps.Length);
       Dictionary<string, object> left = (Dictionary<string, object>)lamps[0], right = (Dictionary<string, object>)lamps[1];
-      Assert.Equal("name,on,power,colour,colourName,level", Keys(left));
+      Assert.Equal("name,on,power,colour,colourName,level,found", Keys(left));
       Assert.Equal("Left", left["name"]); Assert.Equal(true, left["on"]); Assert.Equal("#ff0000", left["colour"]); Assert.Equal("red", left["colourName"]); Assert.Equal(2, left["level"]);
       Assert.Equal(false, right["on"]); Assert.Equal("#000000", right["colour"]); Assert.Equal("", right["colourName"]);
     }
