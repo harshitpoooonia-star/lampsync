@@ -41,10 +41,10 @@ h2{font-size:.765rem;font-weight:600;color:var(--label2);text-transform:uppercas
 .row{display:flex;align-items:center;gap:12px;padding:12px 16px;min-height:52px}
 .row+.row{border-top:.5px solid var(--sep)}
 .row .t{flex:1;min-width:0}.row .s{display:block;color:var(--label2);font-size:.765rem}
-.lamps{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:26px 0 22px}
+.lamps{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:8px 0}
 .lamp{border:0;background:none;color:var(--label);font:600 1rem var(--font);display:flex;flex-direction:column;align-items:center;gap:10px;padding:8px}
 .lamp b{font-weight:600}.lamp small{color:var(--label2);font-size:.765rem;font-weight:400;min-height:1.3em}
-.orb{display:block;width:128px;height:128px;border-radius:50%;background:#2c2c2e;box-shadow:inset 0 1px 0 rgba(255,255,255,.25);transition:background .4s,box-shadow .4s;margin-bottom:6px}
+.orb{display:block;width:84px;height:84px;border-radius:50%;background:#2c2c2e;box-shadow:inset 0 1px 0 rgba(255,255,255,.25);transition:background .4s,box-shadow .4s;margin-bottom:6px}
 .orb.lit{box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 0 48px 8px var(--c)}
 .lamp[aria-pressed=true] .orb{outline:3px solid var(--label);outline-offset:5px}
 .headline{text-align:center;font-size:1.41rem;font-weight:700;margin:0 4px 4px;display:flex;align-items:center;justify-content:center;gap:8px}
@@ -61,9 +61,17 @@ h2{font-size:.765rem;font-weight:600;color:var(--label2);text-transform:uppercas
 .sw::before{inset:6.5px 0;border-radius:16px;background:var(--fill);transition:background .25s}
 .sw::after{left:2px;top:8.5px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 3px 8px rgba(0,0,0,.25),0 1px 1px rgba(0,0,0,.16);transition:transform .25s cubic-bezier(.3,1.4,.5,1)}
 .sw.on::before{background:var(--green)}.sw.on::after{transform:translateX(20px)}
-.colors{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:8px;padding:16px}
-.colors button{aspect-ratio:1;border-radius:50%;border:0;box-shadow:inset 0 1px 0 rgba(255,255,255,.4),inset 0 0 0 1px var(--sep);position:relative}
-.colors button.on::after{content:"";position:absolute;inset:-5px;border-radius:50%;border:2.5px solid var(--label)}
+/* The remote's 15 hues around a wheel, white in the middle: the same wheel as the PC app */
+.colors{position:relative;width:min(280px,100%);aspect-ratio:1;margin:0 auto}
+.colors::before{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(from -12deg,#ff0000 0 24deg,#ff4000 0 48deg,#ff8000 0 72deg,#ffb000 0 96deg,#ffff00 0 120deg,#00ff00 0 144deg,#00ff80 0 168deg,#00ffff 0 192deg,#00b0ff 0 216deg,#0080ff 0 240deg,#3050ff 0 264deg,#0000ff 0 288deg,#8000ff 0 312deg,#c000ff 0 336deg,#ff00c0 0);
+  -webkit-mask:radial-gradient(closest-side,transparent 53%,#000 54%);mask:radial-gradient(closest-side,transparent 53%,#000 54%)}
+.colors button{position:absolute;width:44px;height:44px;margin:-22px;border-radius:50%;border:0;background:none;box-shadow:none}
+.colors button.on{box-shadow:0 0 0 3px #fff,0 0 0 5px rgba(0,0,0,.6)}
+.colors button[data-c="7"]{width:44%;height:44%;margin:-22%;background:#fff;box-shadow:inset 0 0 0 1px var(--sep)}
+.colors button[data-c="7"].on{box-shadow:0 0 0 3px var(--blue)}
+.tabs{display:flex;gap:4px;padding:4px;border-radius:999px;background:var(--fill);margin:12px 0}
+.tabs button{flex:1;border:0;border-radius:999px;background:none;color:var(--label);font:600 min(.882rem,20px) var(--font);min-height:44px}
+.tabs button.on{background:var(--card)}
 .fx{display:grid;grid-template-columns:repeat(auto-fit,minmax(3.4rem,1fr));gap:8px;padding:12px 16px}
 .pill{border:0;border-radius:12px;background:var(--fill);color:var(--label);font:600 .824rem var(--font);min-height:44px;padding:11px 4px}
 .pill.on{background:var(--blue);color:#fff}
@@ -104,15 +112,19 @@ button:disabled{cursor:default;transform:none}
       <button class="round" id="power" aria-label="All lamps off"><svg viewBox="0 0 24 24"><path d="M12 3v9M6.4 6.6a8 8 0 1 0 11.2 0"/></svg></button>
       <button class="round" id="gear" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>
     </div>
+    <div class="tabs" role="group" aria-label="Section"><button data-t="lamps" class="on">Lamps</button><button data-t="speaker">Speaker</button><button data-t="rgb">RGB lights</button></div>
     <div class="lamps" id="lamps"></div>
     <p class="headline"><span class="dot" id="dot"></span><span id="status" role="status">Connecting…</span></p>
+    <h2 id="forWhom">Colour for both lamps</h2>
+    <div class="colors" id="colors" role="group" aria-label="Colour wheel"></div>
     <div id="colourBox" hidden>
-      <h2 id="forWhom">Colour for both lamps</h2>
-      <div class="card"><div class="colors" id="colors"></div></div>
       <h2>Brightness</h2>
       <div class="levels" id="levels" role="group" aria-label="Brightness"></div>
-      <button class="link" id="more">Effects and more</button>
     </div>
+    <button class="link" id="more">Effects and more</button>
+  </section>
+
+  <section class="page" id="p-speaker">
     <div id="bar" hidden>
       <h2>Speaker</h2>
       <div class="card">
@@ -122,6 +134,11 @@ button:disabled{cursor:default;transform:none}
           <button class="pill" data-spk="up" aria-label="Volume up">Vol +</button><button class="pill" data-spk="source" id="bar-source">Source</button></div></div>
       <button class="link" data-spk="flip">Switch shows the wrong state?</button>
     </div>
+    <p class="muted" id="nobar">No soundbar set up yet. Choose one on the PC, in Settings under Boards.</p>
+  </section>
+
+  <section class="page" id="p-rgb">
+    <p class="muted">No RGB lights yet. They will show up here once added.</p>
   </section>
 
   <section class="page" id="p-more">
@@ -220,11 +237,11 @@ function draw(){
   const [a,b]=S.lamps; const r=document.documentElement.style;
   r.setProperty('--glow-a',a.on?a.colour:'#222');r.setProperty('--glow-b',b.on?b.colour:'#222');
   const colour=S.choice==='colour'&&S.online>0;
-  if(!colour||S.single)target='both';
+  if(S.single)target='both';
   const gone=S.online?S.lamps.filter((l,i)=>!l.found&&!(S.single&&i)).map(l=>l.name+' lamp not found. Check that it has power.'):[];
   const warn=[note,...gone].filter(Boolean).join(' ');
   say('#missing',warn);$('#missing').classList.toggle('show',!!warn);
-  put('#lamps',S.lamps.map((l,i)=>`<button class="lamp" data-i="${i}" aria-label="${esc(l.name)}" aria-pressed="${target==='ab'[i]}"${colour&&!S.single?'':' disabled'}>
+  put('#lamps',S.lamps.map((l,i)=>`<button class="lamp" data-i="${i}" aria-label="${esc(l.name)}" aria-pressed="${target==='ab'[i]}"${S.online&&!S.single?'':' disabled'}>
     <span class="orb ${l.on?'lit':''}" style="${l.on?`background:${esc(l.colour)};--c:${esc(l.colour)}`:''}"></span>
     <b>${esc(l.name)}</b><small>${!l.power?'Off':''}</small></button>`).join(''));
   $$('#lamps .lamp').forEach(el=>el.onclick=()=>{const t='ab'[el.dataset.i];target=target===t?'both':t;draw()});
@@ -234,13 +251,13 @@ function draw(){
   $('#colourBox').hidden=!colour;
   const li=target==='b'?1:0, cur=S.lamps[li];
   $('#forWhom').textContent='Colour for '+(target==='both'?'both lamps':'the '+cur.name+' lamp');
-  put('#colors',COLORS.map(([c,h,n])=>{const on=!!cur.colourName&&cur.colour===h;return `<button style="background:${h}" data-c="${c}" class="${on?'on':''}" aria-pressed="${on}" aria-label="${n}"></button>`}).join(''));
+  put('#colors',COLORS.map(([c,h,n],i)=>{const on=!!cur.colourName&&cur.colour===h,a=i*Math.PI/7.5,at=c===7?'left:50%;top:50%':`left:${(50+38.5*Math.sin(a)).toFixed(2)}%;top:${(50-38.5*Math.cos(a)).toFixed(2)}%`;return `<button style="${at}" data-c="${c}" class="${on?'on':''}" aria-pressed="${on}" aria-label="${n}"></button>`}).join(''));
   $$('#colors button').forEach(b=>b.onclick=()=>cmd(lampArg()+'&c='+b.dataset.c));
   put('#levels',Array.from({length:S.steps},(_,i)=>`<button data-l="${i}" class="${i<=cur.level?'on':''}" aria-pressed="${i===cur.level}" aria-label="brightness ${i+1} of ${S.steps}"></button>`).join(''));
   $$('#levels button').forEach(b=>b.onclick=()=>cmd(lampArg()+'&lvl='+b.dataset.l));
   put('#power-rows',S.lamps.map((l,i)=>`<div class="row"><div class="t">${esc(l.name)}<span class="s">${l.power?'On':'Off'}</span></div><button class="sw ${l.power?'on':''}" id="sw-${'ab'[i]}" role="switch" aria-checked="${l.power}" aria-label="${esc(l.name)} lamp"></button></div>`).join(''));
   S.lamps.forEach((l,i)=>$('#sw-'+'ab'[i]).onclick=()=>cmd(`lamp=${'ab'[i]}&power=${l.power?0:1}`));
-  $('#bar').hidden=!S.soundbar;$('#bar-source').hidden=S.soundbar!==1;
+  $('#nobar').hidden=!!S.soundbar;$('#bar').hidden=!S.soundbar;$('#bar-source').hidden=S.soundbar!==1;
   $('#sw-spk').classList.toggle('on',!!S.speaker);$('#sw-spk').setAttribute('aria-checked',!!S.speaker);$('#spk-state').textContent=S.speaker?'On':'Off';
   put('#modes',MODES.map(([k,n])=>`<button class="pill ${S.mode===k?'on':''}" data-m="${k}" aria-pressed="${S.mode===k}">${n}</button>`).join(''));
   $$('#modes button').forEach(b=>b.onclick=()=>cmd('mode='+b.dataset.m));
@@ -249,9 +266,11 @@ function draw(){
   for(const k of['pingpong','cover']){$('#sw-'+k).classList.toggle('on',!!S[k]);$('#sw-'+k).setAttribute('aria-checked',!!S[k])}
   say('#bpm',S.music&&S.bpm?Math.round(S.bpm)+' BPM':'Use the cover of the playing song');
 }
-function page(p){$$('.page').forEach(x=>x.classList.toggle('show',x.id==='p-'+p));$('#choice').hidden=p!=='lamps';scrollTo(0,0)}
+let tab='lamps';
+function page(p){$$('.page').forEach(x=>x.classList.toggle('show',x.id==='p-'+p));$('#choice').hidden=p!=='lamps';$('.tabs').hidden=p==='more';scrollTo(0,0)}
+$$('.tabs button').forEach(b=>b.onclick=()=>{tab=b.dataset.t;$$('.tabs button').forEach(x=>{x.classList.toggle('on',x===b);x.setAttribute('aria-pressed',x===b)});page(tab)});
 $('#gear').onclick=$('#more').onclick=()=>page('more');
-$('#done').onclick=()=>page('lamps');
+$('#done').onclick=()=>page(tab);
 $('#power').onclick=()=>{if(S)api('power','on='+(S.lamps.some(l=>l.power)?0:1))};
 $$('#choice button').forEach(b=>b.onclick=()=>{navigator.vibrate&&navigator.vibrate(8);api('choice','v='+b.dataset.c)});
 for(const k of['pingpong','cover'])$('#sw-'+k).onclick=()=>api(k,'on='+(S[k]?0:1));

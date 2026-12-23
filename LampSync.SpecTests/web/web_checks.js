@@ -113,10 +113,11 @@ async function webLampControls() {
 async function webOutsideColour() {   // colour and brightness show only where they do something; a lost lamp is named
   fake.state.choice = 'auto'; fake.state.doing = 'Following the music'; fake.state.lamps[0].found = false;
   const page = await app();
-  assert.strictEqual(await page.isVisible('#colourBox'), false);
+  assert.strictEqual(await page.isVisible('#colourBox'), false);   // no brightness while following; the wheel stays
+  assert.ok(await page.isVisible('#colors'));
   assert.strictEqual(await page.textContent('#status'), 'Following the music');
   assert.strictEqual(await page.textContent('#missing'), 'Left lamp not found. Check that it has power.');
-  assert.ok(await page.isDisabled('.lamp[data-i="0"]'));
+  assert.ok(await page.isEnabled('.lamp[data-i="0"]'));   // a lamp can be picked for the wheel; picking sends nothing
   assert.deepStrictEqual(await sent(() => page.tap('.lamp[data-i="0"]', { force: true })), []);
 }
 async function webScenes() {

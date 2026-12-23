@@ -188,6 +188,7 @@ class RemoteServer {
         hub.Cmd("lamp=both&power=" + (on ? 1 : 0)); break;
       default: throw new Exception("Unknown call");
     }
+    hub.Settle(1500);
     return State();
   }
 
@@ -197,7 +198,7 @@ class RemoteServer {
     List<object> lamps = new List<object>();
     for (int i = 0; i < 2; i++) {
       int s = hub.Showing(hub.Single && i == 1 ? 0 : i);
-      Dictionary<string, object> l = J.Lamp(st, i);
+      Dictionary<string, object> l = hub.LampState(i);
       Color c = s >= 0 ? UI.LampColour(s) : Color.Black;
       lamps.Add(new Dictionary<string, object> {
         { "name", names[i] }, { "on", s >= 0 }, { "power", l == null || J.Bool(l, "power") },

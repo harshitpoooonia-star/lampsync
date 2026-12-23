@@ -8,7 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="App\LampSync.App.csproj" />
-    <Reference Include="System.Drawing;System.Web.Extensions" />
+    <Reference Include="System.Drawing;System.Web.Extensions;System.Windows.Forms" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.*" />
     <PackageReference Include="xunit" Version="2.*" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.*" />
