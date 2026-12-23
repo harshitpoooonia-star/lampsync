@@ -379,12 +379,19 @@ class Hub {
     Stopwatch clock = Stopwatch.StartNew();
     double lastSend = 0;
     int[] cur = { -1, -1 };
+    byte[] last = null;
+    double changed = 0;
+    int period = 100;
     while (Running) {
       double started = clock.Elapsed.TotalSeconds;
       try {
-        if (SyncOn) {
+        string mode = J.Str(AnyState(), "mode");
+        period = 100;
+        if (SyncOn && (mode.Length == 0 || mode == "sync")) {   // in Colour or an effect the boards ignore the screen
           int stride; byte[] px = ScreenSampler.Grab(out stride);
           double now = clock.Elapsed.TotalSeconds;
+          if (!Same(px, last)) { last = px; changed = now; }
+          else if (now - changed > 2 && !(MusicOn && Music != null && Music.Active)) period = 250;   // still picture: grab 4 times a second, not 10
           int n = Single ? 1 : 2;  // one IR LED: both lamps see the same commands, so sample one area
           for (int i = 0; i < n; i++) {
             int x0, x1, y0, y1; Cells(Regions[i], out x0, out x1, out y0, out y1);
@@ -399,7 +406,14 @@ class Hub {
         } else { ShowA = ShowB = -2; }
       } catch (Exception ex) { Error = captureError = ex.Message; }
       System.Threading.Thread.Sleep(Math.Max(10, 100 - (int)((clock.Elapsed.TotalSeconds - started) * 1000)));  // ~10 frames/s = send rate
+      if (period > 100) System.Threading.Thread.Sleep(period - 100);
     }
+  }
+
+  public static bool Same(byte[] a, byte[] b) {
+    if (a == null || b == null || a.Length != b.Length) return false;
+    for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false;
+    return true;
   }
 
   public static void Cells(RectangleF r, out int x0, out int x1, out int y0, out int y1) {
@@ -564,7 +578,7 @@ class Hub {
         if (key == null || J.Get(d, "lamps") != null) break;
       }
       Remember(b);
-      int bs = J.Int(d, "steps"); if (bs > 0 && bs != Steps) CmdTo(b, "steps=" + Steps);   // this app is the source of truth
+      int bs = J.Int(d, "steps"); if (bs > 0 && bs != Steps) { string q = "steps=" + Steps; ThreadPool.QueueUserWorkItem(delegate { try { Call(b, "/cmd", q, null, 2000); } catch { } }); }   // this app is the source of truth
       return true;
     } catch (WebException) { return false; }   // no answer: the last proof runs out by itself
     catch (IOException) { return false; }
@@ -636,12 +650,19 @@ class Hub {
       if (one != null && query == "spk=power") { SpeakerOn = !SpeakerOn; SaveSettings(); }
       return;
     }
+    if (MusicOn && query.Contains("&c=")) SetMusic(false);   // a picked colour ends music, from any screen
     // lamp control: every board gets it (idempotent, so peer forwarding doubling up is harmless)
     foreach (Board b in Live()) CmdTo(b, query);
   }
   public void Config(Board b, string query) { ThreadPool.QueueUserWorkItem(delegate { try { Call(b, "/config", query, null, 2000); } catch { } }); }
   public void ConfigAll(string query) { foreach (Board b in Live()) Config(b, query); }
-  public void CmdTo(Board b, string query) { ThreadPool.QueueUserWorkItem(delegate { try { Call(b, "/cmd", query, null, 2000); } catch { } }); }   // steps/calib are lamp commands: /config ignores them
+  public void CmdTo(Board b, string query) {
+    Interlocked.Increment(ref pending);
+    ThreadPool.QueueUserWorkItem(delegate { try { Call(b, "/cmd", query, null, 2000); if (Access != null) Refresh(b); } catch { } finally { Interlocked.Decrement(ref pending); } });   // read back at once, so every screen shows the change
+  }
+  int pending;
+  // Waits for the commands on their way, so an answer to a phone shows the new state and not the old one.
+  public void Settle(int ms) { SpinWait.SpinUntil(() => Volatile.Read(ref pending) == 0, ms); }   // steps/calib are lamp commands: /config ignores them
 
   // Everything on, in screen mode: what "Screen sync" and the Screen button mean. (A lamp left switched off, say by a phone, would otherwise stay dark.)
   public void SyncMode() { Cmd("mode=sync&lamp=both&power=1"); }
@@ -657,6 +678,12 @@ class Hub {
 
   public bool SpeakerOn;   // a guess: the bar has only a Power toggle and IR has no reply
   public int Soundbar() { foreach (Board b in Live()) if (J.Int(b.State, "bar") > 0) return J.Int(b.State, "bar"); return 0; }   // remote type, 0 = none
+
+  // What the board driving this lamp says about it (another board's copy can be stale).
+  public Dictionary<string, object> LampState(int i) {
+    foreach (Board b in DrivenBy(i)) { Dictionary<string, object> l = J.Lamp(b.State, i); if (l != null) return l; }
+    return J.Lamp(AnyState(), i);
+  }
 
   public string[] Names() {
     object[] n = J.Get(AnyState(), "names") as object[];

@@ -19,32 +19,105 @@ class LevelBar : Control {  // brightness as one segmented bar: click a segment
   }
 }
 
+// A row of equal choices with the chosen one as a pill: the section tabs and the four modes.
+class Segments : Control {
+  public readonly string[] Items;
+  public int Index = -1;
+  public event Action<int> Picked;
+  public Segments(string name, params string[] items) { Items = items; AccessibleName = name; SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true); Cursor = Cursors.Hand; TabStop = true; }
+  public void Select(int i) { if (Index != i) { Index = i; Invalidate(); } }
+  void Pick(int i) { if (i >= 0 && i < Items.Length && Picked != null) Picked(i); }
+  protected override void OnMouseDown(MouseEventArgs e) { Pick(e.X * Items.Length / Math.Max(1, Width)); base.OnMouseDown(e); }
+  protected override bool IsInputKey(Keys k) { return k == Keys.Left || k == Keys.Right || base.IsInputKey(k); }
+  protected override void OnKeyDown(KeyEventArgs e) { if (e.KeyCode == Keys.Left) Pick(Index - 1); else if (e.KeyCode == Keys.Right) Pick(Index + 1); base.OnKeyDown(e); }
+  protected override void OnPaint(PaintEventArgs e) {
+    Graphics g = e.Graphics; g.Clear(BackColor); g.SmoothingMode = SmoothingMode.AntiAlias;
+    using (GraphicsPath p = UI.Round(new RectangleF(0, 0, Width - 1, Height - 1), Height / 2f)) using (SolidBrush b = new SolidBrush(UI.Card)) g.FillPath(b, p);
+    float w = Width / (float)Items.Length;
+    for (int i = 0; i < Items.Length; i++) {
+      RectangleF r = new RectangleF(i * w + UI.D(3), UI.D(3), w - UI.D(6), Height - UI.D(6) - 1);
+      if (i == Index) using (GraphicsPath p = UI.Round(r, r.Height / 2)) using (SolidBrush b = new SolidBrush(UI.Hover)) g.FillPath(b, p);
+      TextRenderer.DrawText(g, Items[i], i == Index ? UI.Bold : UI.Body, Rectangle.Round(r), i == Index ? UI.Text : UI.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+    }
+  }
+}
+
+// The lamp's 24-key remote as a wheel: its 15 hues around, white in the middle. What you click is exactly what the lamp can show.
+class ColourWheel : Control {
+  public int Selected = -1;              // lamp button
+  public event Action<int> Picked;
+  const float Hole = 0.52f;              // inner edge of the ring, as a share of the radius
+  public ColourWheel() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true); Cursor = Cursors.Hand; TabStop = true; AccessibleName = "Colour wheel"; }
+  public void Select(int button) { if (Selected != button) { Selected = button; AccessibleDescription = button < 0 ? "" : Lamp.NameOf(button); Invalidate(); } }
+
+  // Red at the top, clockwise. -1 outside the wheel and in the gap around the white centre.
+  public static int ButtonAt(float x, float y, float size) {
+    float dx = x - size / 2, dy = y - size / 2, d = (float)Math.Sqrt(dx * dx + dy * dy) / (size / 2);
+    if (d <= Hole - 0.08f) return Lamp.White;
+    if (d < Hole || d > 1) return -1;
+    int n = Lamp.HueButtons.Length;
+    double turn = (Math.Atan2(dx, -dy) / (2 * Math.PI) + 1 + 0.5 / n) % 1;
+    return Lamp.HueButtons[(int)(turn * n) % n];
+  }
+
+  protected override void OnMouseDown(MouseEventArgs e) { Focus(); int b = ButtonAt(e.X, e.Y, Math.Min(Width, Height)); if (b >= 0 && Picked != null) Picked(b); base.OnMouseDown(e); }
+  protected override bool IsInputKey(Keys k) { return k == Keys.Left || k == Keys.Right || base.IsInputKey(k); }
+  protected override void OnKeyDown(KeyEventArgs e) {
+    int step = e.KeyCode == Keys.Left ? -1 : e.KeyCode == Keys.Right ? 1 : 0;
+    if (step != 0 && Picked != null) {
+      int n = Lamp.HueButtons.Length + 1, i = Selected == Lamp.White ? n - 1 : Math.Max(0, Array.IndexOf(Lamp.HueButtons, Selected));
+      i = (i + step + n) % n;
+      Picked(i == n - 1 ? Lamp.White : Lamp.HueButtons[i]);
+    }
+    base.OnKeyDown(e);
+  }
+
+  protected override void OnPaint(PaintEventArgs e) {
+    Graphics g = e.Graphics; g.Clear(BackColor); g.SmoothingMode = SmoothingMode.AntiAlias;
+    float size = Math.Min(Width, Height) - 1, sweep = 360f / Lamp.HueButtons.Length, ring = size / 2 * (1 - Hole), mid = size / 2 - ring / 2;
+    for (int i = 0; i < Lamp.HueButtons.Length; i++) {
+      int b = Lamp.HueButtons[i];
+      bool on = b == Selected;
+      // the chosen colour stands full width, the rest sit a little inside
+      float w = on ? ring : ring - UI.D(12), rr = on ? mid : mid - UI.D(2);
+      using (Pen p = new Pen(Lamp.Shade[b], w)) g.DrawArc(p, size / 2 - rr, size / 2 - rr, 2 * rr, 2 * rr, -90 - sweep / 2 + i * sweep + 0.8f, sweep - 1.6f);
+    }
+    float c = size / 2 * (Hole - 0.08f);
+    using (SolidBrush w = new SolidBrush(Color.White)) g.FillEllipse(w, size / 2 - c, size / 2 - c, 2 * c, 2 * c);
+    if (Selected >= 0) TextRenderer.DrawText(g, Lamp.NameOf(Selected), UI.Bold, new Rectangle(0, 0, (int)size, (int)size), Color.Black, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+    if (Focused) ControlPaint.DrawFocusRectangle(g, new Rectangle(0, 0, Width, Height));
+  }
+  protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+  protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+}
+
 class HomePage : Panel {
-  public const int W = 400, H = 560;
-  static readonly int[] Colours = { 4, 8, 12, 16, 20, 5, 9, 13, 17, 21, 10, 6, 14, 18, 22, 7 };
-  static readonly string[][] Choices = { new[] { "auto", "Auto" }, new[] { "screen", "Screen" }, new[] { "music", "Music" }, new[] { "colour", "Colour" } };
+  public const int W = 400, H = 600;
+  static readonly string[] Keys4 = { "auto", "screen", "music", "colour" };
 
   readonly Hub hub;
   readonly AccessStore access;
   readonly DateTime started = DateTime.Now;
+  readonly Segments tabs = new Segments("Section", "Lamps", "Speaker", "RGB lights"), modes = new Segments("Lamps follow", "Auto", "Screen", "Music", "Colour");
   readonly Orb[] orbs = { new Orb(), new Orb() };
   readonly Label[] names = new Label[2];
-  readonly Label doing = Centre(UI.Big, UI.Text);
-  readonly List<Btn> choices = new List<Btn>(), swatches = new List<Btn>();
+  readonly Label doing = Centre(UI.Small, UI.Dim), forWhom = Centre(UI.Small, UI.Dim);
+  readonly ColourWheel wheel = new ColourWheel();
   readonly LevelBar levels = new LevelBar();
-  readonly Btn effects = Link("Effects and more"), power = Link("All off"), settings = Link("Settings");
+  readonly Btn power = Link("All off"), settings = Link("Settings");
   // Soundbar: a switch like a lamp's, plus its remote's keys. Shown once a board has a soundbar set.
   static readonly string[][] SpeakerKeys = { new[] { "down", "Vol −" }, new[] { "mute", "Mute" }, new[] { "up", "Vol +" }, new[] { "source", "Source" } };
-  readonly Toggle speaker = new Toggle("Speaker");
+  readonly Toggle speaker = new Toggle("Soundbar power");
   readonly Btn flip = Link("Switch is wrong?");
   readonly List<Btn> keys = new List<Btn>();
-  int speakerHeight;
-  public int Extra { get { return AlertHeight + speakerHeight; } }
+  readonly Label noBar = Centre(UI.Body, UI.Dim), rgb = Centre(UI.Body, UI.Dim);
+  public int Extra { get { return AlertHeight; } }
   readonly Card alert = new Card();
   readonly Label alertTitle, alertText;
   readonly Btn act = new Btn("Search") { Primary = true }, view = new Btn("View only"), deny = new Btn("Deny");
   Action onAct, onView, onDeny;
   int target = 2;  // 0 left, 1 right, 2 both
+  int section;     // 0 lamps, 1 speaker, 2 rgb
   bool ready;      // OnLayout fires while controls are still being added
   public int AlertHeight { get; private set; }
   public event Action<int> OpenSettings;   // page index in the main window's list
@@ -53,31 +126,22 @@ class HomePage : Panel {
   public HomePage(Hub hub, AccessStore access) {
     this.hub = hub; this.access = access;
     BackColor = UI.Bg; Dock = DockStyle.Fill;
+    tabs.Index = 0;
+    tabs.Picked += delegate (int i) { section = i; tabs.Select(i); Tick(); };
+    Controls.Add(tabs);
     for (int i = 0; i < 2; i++) {
       int k = i;
       orbs[i].Cursor = Cursors.Hand;
-      orbs[i].Click += delegate { if (hub.Choice(hub.AnyState()) == "colour" && !hub.Single) { target = target == k ? 2 : k; Tick(); } };
+      orbs[i].Click += delegate { if (!hub.Single) { target = target == k ? 2 : k; Tick(); } };
       names[i] = Centre(UI.Bold, UI.Text);
       Controls.Add(orbs[i]); Controls.Add(names[i]);
     }
-    Controls.Add(doing);
-    foreach (string[] c in Choices) {
-      string key = c[0];
-      Btn b = new Btn(c[1]);
-      b.Click += delegate { target = 2; hub.Choose(key); Tick(); };
-      choices.Add(b); Controls.Add(b);
-    }
-    foreach (int n in Colours) {
-      int col = n;
-      Btn b = new Btn("") { Swatch = Lamp.Shade[n], AccessibleName = Lamp.NameOf(n) };
-      b.Click += delegate { hub.Cmd("lamp=" + (target == 2 ? "both" : "ab"[target].ToString()) + "&c=" + col); };
-      swatches.Add(b); Controls.Add(b);
-    }
-    levels.Picked += delegate (int lv) { hub.Cmd("lamp=" + (target == 2 ? "both" : "ab"[target].ToString()) + "&lvl=" + lv); };
-    effects.Click += delegate { Open(0); };
+    wheel.Picked += delegate (int c) { hub.Cmd("lamp=" + Target() + "&c=" + c); wheel.Select(c); };
+    levels.Picked += delegate (int lv) { hub.Cmd("lamp=" + Target() + "&lvl=" + lv); };
+    modes.Picked += delegate (int i) { if (Keys4[i] != "colour") target = 2; hub.Choose(Keys4[i]); Tick(); };
     settings.Click += delegate { Open(0); };
     power.Click += delegate { hub.Cmd("lamp=both&power=" + (AnyOn() ? 0 : 1)); };
-    Controls.Add(levels); Controls.Add(effects); Controls.Add(power); Controls.Add(settings);
+    foreach (Control c in new Control[] { forWhom, wheel, levels, modes, doing, power, settings }) Controls.Add(c);
 
     speaker.AccessibleName = "Speaker power";
     speaker.Changed += delegate { hub.Cmd("spk=power"); Tick(); };
@@ -88,7 +152,9 @@ class HomePage : Panel {
       b.Click += delegate { hub.Cmd("spk=" + key); };
       keys.Add(b); Controls.Add(b);
     }
-    Controls.Add(speaker); Controls.Add(flip);
+    noBar.Text = "No soundbar set up yet.\nChoose one in Settings, under Boards.";
+    rgb.Text = "No RGB lights yet.\nThey will show up here once added.";
+    Controls.Add(speaker); Controls.Add(flip); Controls.Add(noBar); Controls.Add(rgb);
 
     alertTitle = alert.Add(UI.Wrap("", UI.Bold, UI.Text)); alertText = alert.Add(UI.Wrap("", UI.Small, UI.Dim));
     alertTitle.UseMnemonic = alertText.UseMnemonic = false;   // a device picks its own name
@@ -105,6 +171,7 @@ class HomePage : Panel {
   static Btn Link(string text) { return new Btn(text) { Nav = true, ForeColor = UI.Acc }; }
   void Open(int page) { if (OpenSettings != null) OpenSettings(page); }
   bool AnyOn() { return hub.PowerOff(0) != true || (!hub.Single && hub.PowerOff(1) != true); }
+  string Target() { return target == 2 ? "both" : "ab"[target].ToString(); }
 
   protected override void OnLayout(LayoutEventArgs e) {
     base.OnLayout(e);
@@ -115,62 +182,71 @@ class HomePage : Panel {
     alertTitle.SetBounds(UI.D(16), UI.D(10), w - UI.D(32), UI.D(22));
     alertText.SetBounds(UI.D(16), UI.D(34), w - UI.D(32), UI.D(20));
     act.SetBounds(UI.D(12), by, bw, UI.D(34)); view.SetBounds(act.Right + UI.D(8), by, bw + UI.D(8), UI.D(34)); deny.SetBounds(view.Right + UI.D(8), by, bw - UI.D(16), UI.D(34));
+    tabs.SetBounds(pad, top + UI.D(14), w, UI.D(38));
+
     for (int i = 0; i < 2; i++) {
-      int cx = pad + w / 4 + i * w / 2, d = UI.D(128);
-      orbs[i].SetBounds(cx - d / 2, top + UI.D(18), d, d);
-      names[i].SetBounds(cx - w / 4, orbs[i].Bottom + UI.D(2), w / 2, UI.D(24));
+      int cx = pad + w / 4 + i * w / 2, d = UI.D(84);
+      orbs[i].SetBounds(cx - d / 2, top + UI.D(64), d, d);
+      names[i].SetBounds(cx - w / 4, orbs[i].Bottom, w / 2, UI.D(22));
     }
-    doing.SetBounds(pad, top + UI.D(182), w, UI.D(34));
-    int cell = w / 8;
-    for (int i = 0; i < swatches.Count; i++) swatches[i].SetBounds(pad + i % 8 * cell, top + UI.D(232) + i / 8 * UI.D(44), cell, UI.D(40));
-    levels.SetBounds(pad, top + UI.D(330), w, UI.D(36));
-    effects.SetBounds(pad, top + UI.D(378), UI.D(200), UI.D(36));
-    int sw = w / 4;
-    for (int i = 0; i < choices.Count; i++) choices[i].SetBounds(pad + i * sw, top + UI.D(440), sw - UI.D(4), UI.D(44));
-    power.SetBounds(pad, top + UI.D(508), UI.D(100), UI.D(36));
-    settings.SetBounds(pad + w - UI.D(100), top + UI.D(508), UI.D(100), UI.D(36));
-    speaker.Location = new Point(pad, top + UI.D(560));
-    flip.SetBounds(pad + w - UI.D(150), top + UI.D(557), UI.D(150), UI.D(36));
-    for (int i = 0; i < keys.Count; i++) keys[i].SetBounds(pad + i * (w / 4), top + UI.D(602), w / 4 - UI.D(4), UI.D(40));
+    forWhom.SetBounds(pad, top + UI.D(174), w, UI.D(20));
+    int size = UI.D(220);
+    wheel.SetBounds((ClientSize.Width - size) / 2, top + UI.D(198), size, size);
+    levels.SetBounds(pad, top + UI.D(434), w, UI.D(32));
+    modes.SetBounds(pad, top + UI.D(478), w, UI.D(42));
+    doing.SetBounds(pad, top + UI.D(524), w, UI.D(22));
+    power.SetBounds(pad, top + UI.D(556), UI.D(100), UI.D(34));
+    settings.SetBounds(pad + w - UI.D(100), top + UI.D(556), UI.D(100), UI.D(34));
+
+    speaker.Location = new Point((ClientSize.Width - speaker.Width) / 2, top + UI.D(110));
+    int kw = w / 3;
+    for (int i = 0; i < 3; i++) keys[i].SetBounds(pad + i * kw + UI.D(3), top + UI.D(180), kw - UI.D(6), UI.D(72));
+    keys[3].SetBounds(pad + kw + UI.D(3), top + UI.D(262), kw - UI.D(6), UI.D(48));
+    flip.SetBounds((ClientSize.Width - UI.D(150)) / 2, top + UI.D(330), UI.D(150), UI.D(36));
+    noBar.SetBounds(pad, top + UI.D(190), w, UI.D(60));
+    rgb.SetBounds(pad, top + UI.D(190), w, UI.D(60));
   }
 
   public void Tick() {
     Dictionary<string, object> st = hub.AnyState();
     string choice = hub.Choice(st);
-    bool colour = choice == "colour" && st != null;
-    if (!colour || hub.Single) target = 2;
+    if (hub.Single) target = 2;
     string[] n = hub.Names();
+    bool lamps = section == 0;
     for (int i = 0; i < 2; i++) {
       int s = hub.Showing(hub.Single ? 0 : i);
-      bool chosen = colour && target == i;
+      bool chosen = target == i;
       if (orbs[i].Button != s || orbs[i].Chosen != chosen) { orbs[i].Button = s; orbs[i].Chosen = chosen; orbs[i].Invalidate(); }
       names[i].Text = n[i];
       orbs[i].AccessibleName = n[i];
+      orbs[i].Visible = names[i].Visible = lamps;
     }
+    forWhom.Text = target == 2 ? "Colour for both lamps (tap a lamp for one)" : "Colour for the " + n[target] + " lamp";
+    if (hub.Single) forWhom.Text = "Colour";
     doing.Text = hub.Doing(st);
-    for (int i = 0; i < choices.Count; i++) choices[i].Select(Choices[i][0] == choice);
-    Dictionary<string, object> l = J.Lamp(st, target == 2 ? 0 : target);
-    int c = J.Int(l, "colour");
-    for (int i = 0; i < swatches.Count; i++) { swatches[i].Visible = colour; swatches[i].Select(c == Colours[i]); }
+    modes.Select(Array.IndexOf(Keys4, choice));
+    Dictionary<string, object> l = hub.LampState(target == 2 ? 0 : target);
+    // in Colour the wheel marks the picked colour; while following the screen or music, what the lamp shows right now
+    wheel.Select(st == null ? -1 : choice == "colour" ? J.Int(l, "colour") : hub.Showing(target == 2 ? 0 : target));
     int steps = st == null ? hub.Steps : Math.Max(2, J.Int(st, "steps")), level = J.Int(l, "level");
     if (levels.Steps != steps || levels.Level != level) { levels.Steps = steps; levels.Level = level; levels.Invalidate(); }
-    levels.Visible = effects.Visible = colour;
+    foreach (Control c in new Control[] { forWhom, wheel, modes, doing, power }) c.Visible = lamps;
+    levels.Visible = lamps && choice == "colour";   // brightness follows the screen otherwise
     power.Text = AnyOn() ? "All off" : "All on";
     power.Enabled = st != null;
     Speaker();
+    rgb.Visible = section == 2;
     Alert();
   }
 
   void Speaker() {
     int bar = hub.Soundbar();
+    bool here = section == 1;
     speaker.Checked = hub.SpeakerOn;
-    speaker.Visible = flip.Visible = bar > 0;
-    foreach (Btn b in keys) b.Visible = bar > 0;
-    keys[3].Visible = bar == 1;   // only the AH59 remotes have a known Source code
-    int h = bar > 0 ? UI.D(96) : 0;
-    if (speakerHeight == h) return;
-    speakerHeight = h;
-    if (AlertChanged != null) AlertChanged();   // the window grows or shrinks to fit
+    speaker.Visible = flip.Visible = here && bar > 0;
+    foreach (Btn b in keys) b.Visible = here && bar > 0;
+    keys[3].Visible = here && bar == 1;   // only the AH59 remotes have a known Source code
+    noBar.Visible = here && bar == 0;
   }
 
   // Only speaks up when there is something to decide or fix.

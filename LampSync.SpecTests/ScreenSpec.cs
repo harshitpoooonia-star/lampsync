@@ -205,6 +205,16 @@ public class ScreenSpec {
     Assert.DoesNotContain("<Compile Include=\"*.cs\"", Repo.Read("LampSync.csproj"));
   }
 
+  [Fact] public void ColourWheelClicksAndStillFrames() {
+    Assert.Equal(Lamp.White, ColourWheel.ButtonAt(100, 100, 200));
+    Assert.Equal(4, ColourWheel.ButtonAt(100, 10, 200));                       // red at the top
+    Assert.Equal(Lamp.HueButtons[14], ColourWheel.ButtonAt(70, 15, 200));      // pink just before it
+    Assert.Equal(-1, ColourWheel.ButtonAt(2, 2, 200));                         // outside
+    Assert.Equal(-1, ColourWheel.ButtonAt(100, 100 - 48, 200));                // gap around the white centre
+    Assert.True(Hub.Same(new byte[] { 1, 2 }, new byte[] { 1, 2 }));
+    Assert.False(Hub.Same(new byte[] { 1, 2 }, new byte[] { 1, 3 })); Assert.False(Hub.Same(new byte[] { 1 }, null));
+  }
+
   [Fact] public void CaptureIsThePrimaryScreenAt64By36TenTimesASecond() {
     Assert.Equal(W, ScreenSampler.W); Assert.Equal(H, ScreenSampler.H);
     string src = Repo.Read("LampSync.cs");
