@@ -629,7 +629,14 @@ class Hub {
   // ---- commands ----
   public void Cmd(string query) {
     if (query.Contains("mode=sync") && !SyncOn) { SyncOn = true; SaveSettings(); }
-     // lamp control: every board gets it (idempotent, so peer forwarding doubling up is harmless)
+    if (query == "spk=flip") { SpeakerOn = !SpeakerOn; SaveSettings(); return; }   // the switch was wrong: correct it, send nothing
+    if (query.StartsWith("spk=")) {   // one board only: two presses of Power or Mute cancel out
+      Board one = Live().Find(delegate (Board b) { return J.Int(b.State, "bar") > 0; });
+      if (one != null) CmdTo(one, query);
+      if (one != null && query == "spk=power") { SpeakerOn = !SpeakerOn; SaveSettings(); }
+      return;
+    }
+    // lamp control: every board gets it (idempotent, so peer forwarding doubling up is harmless)
     foreach (Board b in Live()) CmdTo(b, query);
   }
   public void Config(Board b, string query) { ThreadPool.QueueUserWorkItem(delegate { try { Call(b, "/config", query, null, 2000); } catch { } }); }
@@ -647,6 +654,9 @@ class Hub {
   }
 
   public Dictionary<string, object> AnyState() { foreach (Board b in Live()) if (b.State != null && J.Get(b.State, "lamps") != null) return b.State; return null; }
+
+  public bool SpeakerOn;   // a guess: the bar has only a Power toggle and IR has no reply
+  public int Soundbar() { foreach (Board b in Live()) if (J.Int(b.State, "bar") > 0) return J.Int(b.State, "bar"); return 0; }   // remote type, 0 = none
 
   public string[] Names() {
     object[] n = J.Get(AnyState(), "names") as object[];
@@ -711,6 +721,7 @@ class Hub {
         if (line == "sync=0") SyncOn = false;
         if (line == "phone=0") PhoneOn = false;
         if (line == "single=1") Single = true;
+        if (line == "spk=1") SpeakerOn = true;
         if (line == "music=1") MusicOn = true;
         if (line.StartsWith("auto=")) { ChoiceSaved = true; Auto = line == "auto=1"; }
         if (line == "pingpong=1") PingPong = true;
@@ -743,7 +754,7 @@ class Hub {
   public void SaveSettings() {
     lock (saveLock) try {
       Directory.CreateDirectory(Path.GetDirectoryName(settingsPath));
-      List<string> lines = new List<string> { "sync=" + (SyncOn ? 1 : 0), "phone=" + (PhoneOn ? 1 : 0), "single=" + (Single ? 1 : 0), "music=" + (MusicOn ? 1 : 0), "auto=" + (Auto ? 1 : 0), "pingpong=" + (PingPong ? 1 : 0), "cover=" + (UseCover ? 1 : 0), "delay=" + SoundDelayMs, "hotkey=" + Hotkey, "steps=" + Steps,
+      List<string> lines = new List<string> { "sync=" + (SyncOn ? 1 : 0), "phone=" + (PhoneOn ? 1 : 0), "single=" + (Single ? 1 : 0), "music=" + (MusicOn ? 1 : 0), "auto=" + (Auto ? 1 : 0), "pingpong=" + (PingPong ? 1 : 0), "cover=" + (UseCover ? 1 : 0), "delay=" + SoundDelayMs, "hotkey=" + Hotkey, "steps=" + Steps, "spk=" + (SpeakerOn ? 1 : 0),
         "voice=" + (VoiceOn ? 1 : 0), "loud=" + (LoudOn ? 1 : 0), "loudmode=" + (LoudToggle ? "toggle" : "colour"), "loudsens=" + LoudSens, "mic=" + MicId };
       lock (boards) foreach (KeyValuePair<string, string[]> kv in known) lines.Add("board=" + kv.Key + "," + kv.Value[0] + "," + kv.Value[1]);
       for (int i = 0; i < 2; i++) {
@@ -1721,7 +1732,7 @@ class BoardsPage : Page {
     StringBuilder sig = new StringBuilder();
     foreach (Board b in live) {
       Dictionary<string, object> s = b.State;
-      sig.Append(b.Ip + b.Id + b.V + b.Foreign + b.Drives + J.Str(s, "irpow") + J.Str(s, "ssid") + UI.Signal(J.Int(s, "rssi")) + string.Join("/", hub.Names()) + (s == null) + ";");
+      sig.Append(b.Ip + b.Id + b.V + b.Foreign + b.Drives + J.Str(s, "irpow") + J.Str(s, "bar") + J.Str(s, "ssid") + UI.Signal(J.Int(s, "rssi")) + string.Join("/", hub.Names()) + (s == null) + ";");
     }
     if (sig.ToString() == shown) return;  // rebuild only when something changed, so buttons don't flicker
     shown = sig.ToString();
@@ -1738,7 +1749,7 @@ class BoardsPage : Page {
   }
 
   Card BoardCard(Board b) {
-    Card c = new Card { Height = UI.D(196) };
+    Card c = new Card { Height = UI.D(240) };
     Dictionary<string, object> s = b.State;
     bool v2 = b.V >= 2;
     string[] names = hub.Names();
@@ -1771,6 +1782,17 @@ class BoardsPage : Page {
       o.Size = new Size(UI.D(96), UI.D(34)); o.Location = new Point(x, UI.D(142)); x = o.Right + UI.D(6);
       o.Select(hasPow && J.Int(s, "irpow") == pw); o.Enabled = hasPow;
       o.Click += delegate { s["irpow"] = pw; hub.Config(b, "irpow=" + pw); shown = null; };
+    }
+    c.Add(UI.Label("SOUNDBAR", UI.H2, UI.Dim)).Location = new Point(UI.D(22), UI.D(198));
+    string[] barNames = { "None", "Samsung (AH59)", "Samsung (newer)" };
+    bool hasBar = J.Get(s, "bar") != null;
+    x = UI.D(150);
+    for (int i = 0; i < 3; i++) {
+      int n = i;
+      Btn o = c.Add(new Btn(barNames[i]));
+      o.Size = new Size(Math.Max(UI.D(96), o.Width), UI.D(34)); o.Location = new Point(x, UI.D(188)); x = o.Right + UI.D(6);
+      o.Select(hasBar && J.Int(s, "bar") == n); o.Enabled = hasBar;
+      o.Click += delegate { s["bar"] = n; hub.Config(b, "bar=" + n); shown = null; };
     }
     if (b.V >= 4 && !b.Foreign && b.Key != null)
       c.Add(UI.Label("Backup hotspot password: " + AccessStore.Sha256("hotspot|" + b.Key).Substring(0, 10) + "  (write it down)", UI.Small, UI.Dim)).Location = new Point(UI.D(22), UI.D(72));
@@ -1908,14 +1930,14 @@ class MainForm : DarkForm {
     if (WindowState == FormWindowState.Maximized) WindowState = FormWindowState.Normal;
     MaximizeBox = false; MinimumSize = Size.Empty;
     home.Tick();   // first: the alert it finds is part of the height
-    ClientSize = new Size(UI.D(HomePage.W), UI.D(HomePage.H) + home.AlertHeight);
+    ClientSize = new Size(UI.D(HomePage.W), UI.D(HomePage.H) + home.Extra);
     Rectangle a = Screen.FromControl(this).WorkingArea;   // bottom right, by the tray
     Location = new Point(a.Right - Width - UI.D(12), Math.Max(a.Top, a.Bottom - Height - UI.D(12)));
   }
 
   // An alert opens above the panel, so nothing already under the mouse moves.
   void SizeHome() {
-    int h = UI.D(HomePage.H) + home.AlertHeight, grow = h - ClientSize.Height;
+    int h = UI.D(HomePage.H) + home.Extra, grow = h - ClientSize.Height;
     ClientSize = new Size(ClientSize.Width, h);
     Top = Math.Max(Screen.FromControl(this).WorkingArea.Top, Top - grow);
   }

@@ -110,7 +110,7 @@ public class ApiSpec {
       Device view = g.Device(true);
       KeyValuePair<int, string> a = g.Phone.Get("/api/state", view.Token);
       Dictionary<string, object> s = Json(a);
-      Assert.Equal("online,mode,fx,steps,single,choice,doing,sync,music,pingpong,cover,bpm,lamps", Keys(s));
+      Assert.Equal("online,soundbar,speaker,mode,fx,steps,single,choice,doing,sync,music,pingpong,cover,bpm,lamps", Keys(s));
       Assert.Equal(1, s["online"]); Assert.Equal("colour", s["mode"]); Assert.Equal(23, s["fx"]); Assert.Equal(5, s["steps"]); Assert.Null(s["bpm"]);
       object[] lamps = (object[])s["lamps"]; Assert.Equal(2, lamps.Length);
       Dictionary<string, object> left = (Dictionary<string, object>)lamps[0], right = (Dictionary<string, object>)lamps[1];
@@ -250,6 +250,28 @@ public class ApiSpec {
       KnownGap.Setup(File.Exists((string)Priv.Get(hub, "settingsPath")), "settings were saved");
       Assert.False(new RemoteServer(next, Make.Store(dir)).Enabled);
     });
+  }
+
+  [Fact] public void SoundbarCommandGoesToOneBoard() {
+    using (Rig g = new Rig()) using (FakeBoard other = new FakeBoard()) {
+      Board b = other.Join(g.Hub, "hello id=EF48 v=4 drives=b locked=0");
+      foreach (Board x in g.Hub.Live()) x.State["bar"] = 1;
+      g.Hub.Cmd("spk=mute");
+      SpinWait.SpinUntil(() => g.Board.Seen("/cmd").Count + other.Seen("/cmd").Count > 0, 3000); Thread.Sleep(300);
+      Assert.Equal(1, g.Board.Seen("/cmd").Count + other.Seen("/cmd").Count);
+    }
+  }
+
+  [Fact] public void SpeakerSwitchFollowsPowerAndCanBeCorrected() {
+    using (Rig g = new Rig()) {
+      g.Hub.Cmd("spk=power"); Assert.False(g.Hub.SpeakerOn);   // no soundbar board: nothing sent, nothing remembered
+      foreach (Board x in g.Hub.Live()) x.State["bar"] = 1;
+      g.Hub.Cmd("spk=power"); Assert.True(g.Hub.SpeakerOn);
+      g.Hub.Cmd("spk=mute"); Assert.True(g.Hub.SpeakerOn);
+      g.Hub.Cmd("spk=flip"); Assert.False(g.Hub.SpeakerOn);
+      SpinWait.SpinUntil(() => g.Board.Seen("/cmd").Count >= 2, 3000); Thread.Sleep(300);
+      Assert.Equal(2, g.Board.Seen("/cmd").Count);   // flip sends nothing
+    }
   }
 
   [Fact] public void HeadersInASecondPacketStillCount() {

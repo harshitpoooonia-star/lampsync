@@ -33,6 +33,13 @@ class HomePage : Panel {
   readonly List<Btn> choices = new List<Btn>(), swatches = new List<Btn>();
   readonly LevelBar levels = new LevelBar();
   readonly Btn effects = Link("Effects and more"), power = Link("All off"), settings = Link("Settings");
+  // Soundbar: a switch like a lamp's, plus its remote's keys. Shown once a board has a soundbar set.
+  static readonly string[][] SpeakerKeys = { new[] { "down", "Vol −" }, new[] { "mute", "Mute" }, new[] { "up", "Vol +" }, new[] { "source", "Source" } };
+  readonly Toggle speaker = new Toggle("Speaker");
+  readonly Btn flip = Link("Switch is wrong?");
+  readonly List<Btn> keys = new List<Btn>();
+  int speakerHeight;
+  public int Extra { get { return AlertHeight + speakerHeight; } }
   readonly Card alert = new Card();
   readonly Label alertTitle, alertText;
   readonly Btn act = new Btn("Search") { Primary = true }, view = new Btn("View only"), deny = new Btn("Deny");
@@ -71,6 +78,17 @@ class HomePage : Panel {
     settings.Click += delegate { Open(0); };
     power.Click += delegate { hub.Cmd("lamp=both&power=" + (AnyOn() ? 0 : 1)); };
     Controls.Add(levels); Controls.Add(effects); Controls.Add(power); Controls.Add(settings);
+
+    speaker.AccessibleName = "Speaker power";
+    speaker.Changed += delegate { hub.Cmd("spk=power"); Tick(); };
+    flip.Click += delegate { hub.Cmd("spk=flip"); Tick(); };
+    foreach (string[] k in SpeakerKeys) {
+      string key = k[0];
+      Btn b = new Btn(k[1]);
+      b.Click += delegate { hub.Cmd("spk=" + key); };
+      keys.Add(b); Controls.Add(b);
+    }
+    Controls.Add(speaker); Controls.Add(flip);
 
     alertTitle = alert.Add(UI.Wrap("", UI.Bold, UI.Text)); alertText = alert.Add(UI.Wrap("", UI.Small, UI.Dim));
     alertTitle.UseMnemonic = alertText.UseMnemonic = false;   // a device picks its own name
@@ -111,6 +129,9 @@ class HomePage : Panel {
     for (int i = 0; i < choices.Count; i++) choices[i].SetBounds(pad + i * sw, top + UI.D(440), sw - UI.D(4), UI.D(44));
     power.SetBounds(pad, top + UI.D(508), UI.D(100), UI.D(36));
     settings.SetBounds(pad + w - UI.D(100), top + UI.D(508), UI.D(100), UI.D(36));
+    speaker.Location = new Point(pad, top + UI.D(560));
+    flip.SetBounds(pad + w - UI.D(150), top + UI.D(557), UI.D(150), UI.D(36));
+    for (int i = 0; i < keys.Count; i++) keys[i].SetBounds(pad + i * (w / 4), top + UI.D(602), w / 4 - UI.D(4), UI.D(40));
   }
 
   public void Tick() {
@@ -136,7 +157,20 @@ class HomePage : Panel {
     levels.Visible = effects.Visible = colour;
     power.Text = AnyOn() ? "All off" : "All on";
     power.Enabled = st != null;
+    Speaker();
     Alert();
+  }
+
+  void Speaker() {
+    int bar = hub.Soundbar();
+    speaker.Checked = hub.SpeakerOn;
+    speaker.Visible = flip.Visible = bar > 0;
+    foreach (Btn b in keys) b.Visible = bar > 0;
+    keys[3].Visible = bar == 1;   // only the AH59 remotes have a known Source code
+    int h = bar > 0 ? UI.D(96) : 0;
+    if (speakerHeight == h) return;
+    speakerHeight = h;
+    if (AlertChanged != null) AlertChanged();   // the window grows or shrinks to fit
   }
 
   // Only speaks up when there is something to decide or fix.

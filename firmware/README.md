@@ -7,6 +7,8 @@
 - Device tokens are kept as SHA-256 hashes. Tokens stored by v3 are converted at the first start, so approved devices keep working.
 - A long UDP packet no longer stops the board hearing UDP.
 
+**Soundbar:** a board can also press a Samsung soundbar's Power, Volume, Mute and (AH59 remotes only) Source. Pick the remote type on the app's Boards page (`/config?bar=0|1|2`); a Speaker card with a power switch then appears on the phone page and the Windows panel (`/cmd?spk=power|up|down|mute|source`). The codes come from public remote databases (Flipper-IRDB) and are not yet tested on a real bar. The same IR LED is used, so it has to be able to see the soundbar.
+
 Builds on ESP32 board package 3.x and 4.x. **Flash every board to v4 first, then install the new laptop app.** A v4 board still works with the older app, except that the older app cannot add newly approved devices to it. A locked v3 board does not work with the new app until it is flashed.
 
 **v3** adds:

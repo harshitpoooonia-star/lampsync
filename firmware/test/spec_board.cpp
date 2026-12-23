@@ -51,7 +51,7 @@ static void up() { power(); run(4000); quietIr(); udp.out.clear(); Serial.out.cl
 // every global back to its power-on value; only flash survives
 static void reboot() {
   lamps[0] = Lamp(); lamps[1] = Lamp(); DRIVE[0] = DRIVE[1] = true; lampName[0] = "Left"; lampName[1] = "Right"; boardId = "";
-  mode = SYNC; acc = Access(); onResend = 30000; irPow = 0; fx = 23; steps = 3; speed = 4; lastSync = lastCycle = lastHello = 0; npeers = nextPeer = 0;
+  mode = SYNC; acc = Access(); onResend = 30000; irPow = 0; bar = 0; fx = 23; steps = 3; speed = 4; lastSync = lastCycle = lastHello = 0; npeers = nextPeer = 0;
   savedSsid = savedPass = trySsid = tryPass = tryResult = serialLine = ""; setupMode = trying = tryBegun = wasUp = everUp = false;
   tryAt = lostAt = lastReconnect = lastRetry = restartAt = ledUntil = lastLed = 0;
   WiFi.st = WL_DISCONNECTED; MDNS.name = ""; fake::us = 0; setup();
@@ -363,7 +363,7 @@ CASE(brd_config_names_identify) {
 CASE(brd_state_fields) {
   up(); apply("c=4"); run(2000);
   CHECK(http("/state").code == 200);
-  CHECK(server.body == "{\"id\":\"ABCD\",\"v\":4,\"drives\":\"ab\",\"names\":[\"Left\",\"Right\"],\"ssid\":\"HomeNet\",\"rssi\":-40,\"ip\":\"192.168.1.50\",\"setup\":false,\"irpow\":0,"
+  CHECK(server.body == "{\"id\":\"ABCD\",\"v\":4,\"drives\":\"ab\",\"names\":[\"Left\",\"Right\"],\"ssid\":\"HomeNet\",\"rssi\":-40,\"ip\":\"192.168.1.50\",\"setup\":false,\"irpow\":0,\"bar\":0,"
                        "\"mode\":\"colour\",\"fx\":23,\"steps\":3,\"speed\":4,\"onr\":30,\"locked\":false,\"sync\":false,\"lamps\":["
                        "{\"power\":true,\"on\":true,\"shown\":4,\"colour\":4,\"level\":2,\"at\":2},{\"power\":true,\"on\":true,\"shown\":4,\"colour\":4,\"level\":2,\"at\":2}]}");
 }
@@ -815,4 +815,33 @@ CASE(brd_gap_stored_level_above_steps) {
   up(); apply("mode=colour steps=10"); apply("lvl=8"); apply("steps=3");
   run(5000); CHECK(lamps[0].atLevel == 2);
   KNOWN_GAP("F-BRD-10", lamps[0].level <= 2);
+}
+
+// Soundbar: decodes the pin edges back into bits (mark then space; a long space after a 1 is 1.4-1.7 ms).
+static std::string barBits(int pin) {
+  auto &r = fake::rises[pin];
+  std::string bits;
+  for (size_t i = 1; i < r.size(); i++) {
+    uint64_t space = r[i] - r[i - 1];
+    if (space <= 100) continue;
+    if (space < 2500) bits += space > 1000 ? '1' : '0';
+    else if (space < 10000) bits += '|';
+    else bits += '/';
+  }
+  return bits;
+}
+CASE(soundbar_sends_on_both_pins_only_when_set) {
+  up(); http("/cmd", {{"spk", "power"}}); CHECK(barBits(13).find("0000110011110000") == std::string::npos);
+  http("/config", {{"bar", "1"}}); quietIr(); http("/cmd", {{"spk", "power"}});
+  std::string one = "|0000110011110000|00000000111011110001";
+  CHECKM(barBits(13) == one + "/" + one, barBits(13)); CHECK(barBits(27) == barBits(13));
+  quietIr(); http("/cmd", {{"spk", "source"}});
+  CHECKM(barBits(27).find("|00001010111001010001") != std::string::npos, barBits(27));
+  http("/config", {{"bar", "2"}}); quietIr(); http("/cmd", {{"spk", "source"}}); CHECK(barBits(27).find('0') == std::string::npos);
+  quietIr(); http("/cmd", {{"spk", "up"}});
+  CHECKM(barBits(27) == "|00110100001101001110100000010111", barBits(27));   // 2C 2C 17 E8, low bit first
+}
+CASE(soundbar_setting_survives_reboot_and_is_not_relayed) {
+  up(); http("/config", {{"bar", "2"}}); reboot(); CHECK(has(stateJson().c_str(), "\"bar\":2"));
+  up(); udpIn("hello id=AAAA v=4 drives=a locked=0"); udp.out.clear(); http("/cmd", {{"spk", "power"}}); CHECK(udp.out.empty());
 }
