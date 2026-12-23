@@ -128,7 +128,7 @@ button:disabled{cursor:default;transform:none}
       <h2>Soundbar</h2>
       <div class="card"><div class="fx">
         <button class="pill" data-spk="power">Power</button><button class="pill" data-spk="down" aria-label="Volume down">Vol −</button>
-        <button class="pill" data-spk="up" aria-label="Volume up">Vol +</button><button class="pill" data-spk="mute">Mute</button></div></div>
+        <button class="pill" data-spk="up" aria-label="Volume up">Vol +</button><button class="pill" data-spk="mute">Mute</button><button class="pill" data-spk="source" id="bar-source">Source</button></div></div>
     </div>
     <h2>Music</h2>
     <div class="card">
@@ -237,7 +237,7 @@ function draw(){
   $$('#levels button').forEach(b=>b.onclick=()=>cmd(lampArg()+'&lvl='+b.dataset.l));
   put('#power-rows',S.lamps.map((l,i)=>`<div class="row"><div class="t">${esc(l.name)}<span class="s">${l.power?'On':'Off'}</span></div><button class="sw ${l.power?'on':''}" id="sw-${'ab'[i]}" role="switch" aria-checked="${l.power}" aria-label="${esc(l.name)} lamp"></button></div>`).join(''));
   S.lamps.forEach((l,i)=>$('#sw-'+'ab'[i]).onclick=()=>cmd(`lamp=${'ab'[i]}&power=${l.power?0:1}`));
-  $('#bar').hidden=!S.soundbar;
+  $('#bar').hidden=!S.soundbar;$('#bar-source').hidden=S.soundbar!==1;
   put('#modes',MODES.map(([k,n])=>`<button class="pill ${S.mode===k?'on':''}" data-m="${k}" aria-pressed="${S.mode===k}">${n}</button>`).join(''));
   $$('#modes button').forEach(b=>b.onclick=()=>cmd('mode='+b.dataset.m));
   put('#fx',FX.map(([k,n])=>{const on=S.mode==='fx'&&S.fx===k;return `<button class="pill ${on?'on':''}" data-f="${k}" aria-pressed="${on}">${n}</button>`}).join(''));

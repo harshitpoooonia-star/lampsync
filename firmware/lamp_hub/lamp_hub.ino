@@ -99,8 +99,8 @@ void sendNEC(gpio_num_t pin, uint8_t cmd) {
 // ---------- Samsung soundbar ----------
 // Driven on both IR pins at once, so it works from whichever LED is wired and a bar that sees both gets one frame, not two.
 int bar = 0;  // the soundbar this board controls: 0 none, 1 remotes AH59-... (36 bit), 2 newer ones (address 0x2C)
-const char *BAR_KEYS[] = {"power", "up", "down", "mute"};
-const uint32_t BAR36[] = {0x00EF1, 0x0EE11, 0x01EE1, 0x08E71};
+const char *BAR_KEYS[] = {"power", "up", "down", "mute", "source"};
+const uint32_t BAR36[] = {0x00EF1, 0x0EE11, 0x01EE1, 0x08E71, 0x0AE51};
 const uint8_t BAR32[] = {0x1E, 0x17, 0x16, 0x1F};
 
 void mark(uint32_t us) {
@@ -124,7 +124,7 @@ void barPress(int key) {
     sendBits(BAR36[key], 20, true, 512, 1468, 490);
     mark(512);
   }
-  if (bar == 2) {
+  if (bar == 2 && key < 4) {  // no known "source" code for the newer remotes
     uint8_t c = BAR32[key];
     mark(4500); delayMicroseconds(4500);
     for (uint8_t b : {(uint8_t)0x2C, (uint8_t)0x2C, c, (uint8_t)~c}) sendBits(b, 8, false, 560, 1690, 560);
@@ -292,7 +292,7 @@ void apply(const String &text, bool owner = true) {   // owner: may change setti
     else if (k == "lamp") mask = v == "a" ? 1 : v == "b" ? 2 : 3;
     else if (k == "mode") { for (int m = 0; m < 5; m++) if (v == MODE_NAMES[m]) mode = (Mode)m; changed = true; }
     else if (k == "fx" && (n == 11 || n == 15 || n == 19 || n == 23)) { fx = n; mode = FX; for (auto &l : lamps) l.shown = -1; changed = true; }
-    else if (k == "spk") { for (int b = 0; b < 4; b++) if (v == BAR_KEYS[b]) barPress(b); }
+    else if (k == "spk") { for (int b = 0; b < 5; b++) if (v == BAR_KEYS[b]) barPress(b); }
     else if (k == "speed") { speed = constrain(n, 1, 8); changed = true; }
     else if (k == "steps" && owner) { steps = constrain(n, 2, 10); calibrate(); changed = true; }
     else if (k == "calib" && owner) calibrate();

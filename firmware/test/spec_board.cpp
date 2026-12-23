@@ -835,7 +835,10 @@ CASE(soundbar_sends_on_both_pins_only_when_set) {
   http("/config", {{"bar", "1"}}); quietIr(); http("/cmd", {{"spk", "power"}});
   std::string one = "|0000110011110000|00000000111011110001";
   CHECKM(barBits(13) == one + "/" + one, barBits(13)); CHECK(barBits(27) == barBits(13));
-  http("/config", {{"bar", "2"}}); quietIr(); http("/cmd", {{"spk", "up"}});
+  quietIr(); http("/cmd", {{"spk", "source"}});
+  CHECKM(barBits(27).find("|00001010111001010001") != std::string::npos, barBits(27));
+  http("/config", {{"bar", "2"}}); quietIr(); http("/cmd", {{"spk", "source"}}); CHECK(barBits(27).find('0') == std::string::npos);
+  quietIr(); http("/cmd", {{"spk", "up"}});
   CHECKM(barBits(27) == "|00110100001101001110100000010111", barBits(27));   // 2C 2C 17 E8, low bit first
 }
 CASE(soundbar_setting_survives_reboot_and_is_not_relayed) {

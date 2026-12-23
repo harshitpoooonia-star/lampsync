@@ -648,7 +648,7 @@ class Hub {
 
   public Dictionary<string, object> AnyState() { foreach (Board b in Live()) if (b.State != null && J.Get(b.State, "lamps") != null) return b.State; return null; }
 
-  public bool HasSoundbar() { foreach (Board b in Live()) if (J.Int(b.State, "bar") > 0) return true; return false; }
+  public int Soundbar() { foreach (Board b in Live()) if (J.Int(b.State, "bar") > 0) return J.Int(b.State, "bar"); return 0; }   // remote type, 0 = none
 
   public string[] Names() {
     object[] n = J.Get(AnyState(), "names") as object[];
