@@ -222,7 +222,7 @@ public class AccessSpec {
   }
 
   [Fact] public void OneFailedReadKeepsTheOldFile() {
-    KnownGap.Reproduces("F-ACC-05", () => {
+    KnownGap.Fixed("F-ACC-05", () => {
       string dir = Make.TempDir(), path = Path.Combine(dir, "access.dat");
       Pair(Make.Store(dir), "Phone", 0); byte[] before = File.ReadAllBytes(path);
       try { new AccessStore(path, x => x, x => { throw new IOException("in use"); }); }
@@ -232,7 +232,7 @@ public class AccessSpec {
   }
 
   [Fact] public void SavingReplacesTheFileInOneStep() {
-    KnownGap.Reproduces("F-ACC-06", () => {
+    KnownGap.Fixed("F-ACC-06", () => {
       string dir = Make.TempDir(), path = Path.Combine(dir, "access.dat");
       AccessStore a = Make.Store(dir); byte[] before = File.ReadAllBytes(path);
       using (FileStream old = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) {

@@ -169,7 +169,7 @@ async function webPairCodeStays() {
   const page = await open(pcUrl, { key: '' });
   await page.tap('#pairBtn'); await page.waitForSelector('#pairCode:has-text("4821")');
   await sleep(1800);
-  await knownGap('F-WEB-03', async () => assert.ok(await page.isVisible('#pairCode'), 'the code was hidden while still waiting'));
+  await fixedGap( async () => assert.ok(await page.isVisible('#pairCode'), 'the code was hidden while still waiting'));
 }
 async function webPairRefused() {
   const page = await open(pcUrl, { key: '' });
@@ -464,6 +464,7 @@ async function pageTouchSize() {
 // Groundwork, never an AssertionError: a broken setup must fail the case, not count as the bug.
 const setup = (ok, what) => { if (!ok) throw new Error('setup: ' + what); };
 // Passes while the wanted assertion still fails; fails once it stops failing. Other errors are broken tests and go through.
+const fixedGap = wanted => wanted();   // was a gap, now a normal check
 async function knownGap(finding, wanted) {
   try { await wanted(); } catch (e) { if (e instanceof assert.AssertionError) return; throw e; }
   throw new assert.AssertionError({ message: finding + ' looks fixed: remove knownGap and keep its body as a normal test' });

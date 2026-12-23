@@ -234,7 +234,7 @@ public class ApiSpec {
   }
 
   [Fact] public void AHostNameThatIsNotThisLaptopIsRefused() {
-    KnownGap.Reproduces("F-API-02", () => {
+    KnownGap.Fixed("F-API-02", () => {
       using (Rig g = new Rig()) {
         g.Phone.Raw("GET /api/pair?name=x HTTP/1.1\r\nHost: evil.example:8780\r\nOrigin: http://evil.example:8780\r\n\r\n");
         Assert.Empty(g.Store.Pending(DateTime.UtcNow));
@@ -243,7 +243,7 @@ public class ApiSpec {
   }
 
   [Fact] public void SwitchingPhoneControlOffSurvivesARestart() {
-    KnownGap.Reproduces("F-API-03", () => {
+    KnownGap.Fixed("F-API-03", () => {
       Hub hub = Make.Hub(); string dir = Make.TempDir();
       RemoteServer a = new RemoteServer(hub, Make.Store(dir)); a.Enabled = false; hub.SaveSettings();
       Hub next = Make.Hub(); Priv.Set(next, "settingsPath", Priv.Get(hub, "settingsPath")); next.LoadSettings();
@@ -253,7 +253,7 @@ public class ApiSpec {
   }
 
   [Fact] public void HeadersInASecondPacketStillCount() {
-    KnownGap.Reproduces("F-API-04", () => {
+    KnownGap.Fixed("F-API-04", () => {
       using (Rig g = new Rig()) {
         Device d = g.Device();
         KeyValuePair<int, string> a = g.Phone.Raw("GET /api/state HTTP/1.1\r\nHost: " + g.Phone.Host + "\r\n", "x-key: " + d.Token + "\r\n\r\n");

@@ -148,11 +148,11 @@ public class ClientsSpec {
     }
   }
 
-  [Fact] public void ModeSyncAloneLeavesScreenSyncOff() {
+  [Fact] public void ModeSyncAloneTurnsScreenSyncOn() {
     using (var l = new Laptop()) {
       l.Hub.SyncOn = false;
       Assert.Equal(200, l.Get("/api/cmd?q=mode%3Dsync").Key);
-      Assert.False(l.Hub.SyncOn);
+      Assert.True(l.Hub.SyncOn);
       Assert.Equal(200, l.Get("/api/sync?on=1").Key);
       Assert.True(l.Hub.SyncOn);
     }
@@ -166,7 +166,7 @@ public class ClientsSpec {
       var power = l.Get("/api/power?on=1");
       Assert.Equal(403, power.Key); Assert.Contains("look but not control", power.Value);
       l.Store.SetEnabled(l.Device.Id, false);
-      Assert.Equal(401, l.Get("/api/state").Key);
+      Assert.Equal(403, l.Get("/api/state").Key);
       l.Store.SetEnabled(l.Device.Id, true);
       Assert.Equal(200, l.Get("/api/state").Key);   // the same token works again
     }

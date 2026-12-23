@@ -20,7 +20,7 @@ class RemoteServer {
   readonly AccessStore access;
   TcpListener listener;
   public string Error;
-  public volatile bool Enabled = true;
+  public bool Enabled { get { return hub.PhoneOn; } set { hub.PhoneOn = value; hub.SaveSettings(); } }
   public volatile int Refused;                      // calls turned away (no token, wrong token, switched off): the admin sees the count
   public event Action<PairRequest> Asked;            // a device asked to join: the tray tells the admin
   static readonly Regex SafeQuery = new Regex(@"^[a-z0-9=&_.\-]{1,80}$");
@@ -65,7 +65,8 @@ class RemoteServer {
         c.ReceiveTimeout = c.SendTimeout = 3000;
         IPAddress from = ((IPEndPoint)c.Client.RemoteEndPoint).Address;
         NetworkStream s = c.GetStream();
-        byte[] buf = new byte[4096]; int n = s.Read(buf, 0, buf.Length);
+        byte[] buf = new byte[4096]; int n = 0, got;
+        do { got = s.Read(buf, n, buf.Length - n); n += got; } while (got > 0 && n < buf.Length && Encoding.ASCII.GetString(buf, 0, n).IndexOf("\r\n\r\n") < 0);
         string head = Encoding.ASCII.GetString(buf, 0, Math.Max(0, n));
         int eol = head.IndexOf("\r\n"); if (eol < 0) return;
         string[] rl = head.Substring(0, eol).Split(' ');
@@ -104,7 +105,7 @@ class RemoteServer {
     string k; string token = HeaderValue(head, "x-key");
     if (token.Length == 0 && q.TryGetValue("k", out k)) token = k;
     Device d = access.Find(token, DateTime.UtcNow);
-    if (d == null) { code = 401; Refused++; return Err(access.BlockAll ? "This laptop has blocked other devices" : "Not approved. Ask for access, then approve it on the laptop."); }
+    if (d == null) { code = access.Known(token) ? 403 : 401; Refused++; return Err(access.BlockAll ? "This laptop has blocked other devices" : "Not approved. Ask for access, then approve it on the laptop."); }
     if (d.ViewOnly && path != "/api/state") { code = 403; return Err("This device may look but not control"); }
     return Api(path, q);
   }
@@ -112,9 +113,18 @@ class RemoteServer {
   // A browser tab on some other website can send requests to this port but must not be able to start a pairing: it can't set Origin to ours.
   static bool CrossSite(string head) {
     string origin = HeaderValue(head, "origin"), host = HeaderValue(head, "host");
+    if (!OurName(host)) return true;
     if (origin.Length == 0) return false;   // apps and same-site GETs send none
     int i = origin.IndexOf("//");
     return (i < 0 ? origin : origin.Substring(i + 2)) != host;
+  }
+
+  // A DNS-rebound website arrives under its own name; this laptop is only ever an address or its own name.
+  static bool OurName(string host) {
+    int c = host.LastIndexOf(':'); if (c >= 0) host = host.Substring(0, c);
+    IPAddress ip; string me = Environment.MachineName;
+    return host.Length == 0 || IPAddress.TryParse(host, out ip) || string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
+      || string.Equals(host, me, StringComparison.OrdinalIgnoreCase) || string.Equals(host, me + ".local", StringComparison.OrdinalIgnoreCase);
   }
 
   object Pair(Dictionary<string, string> q, IPAddress from, ref int code) {

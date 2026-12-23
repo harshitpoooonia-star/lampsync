@@ -121,7 +121,7 @@ class ScreenSampler {
       using (Graphics g = Graphics.FromImage(small)) {
         IntPtr dst = g.GetHdc();
         try {
-          SetStretchBltMode(dst, 4); // HALFTONE
+          SetStretchBltMode(dst, 3); // COLORONCOLOR: half the CPU of HALFTONE, and colour buckets need no smoothing
           if (!StretchBlt(dst, 0, 0, W, H, src, b.Left, b.Top, b.Width, b.Height, 0x00CC0020))
             throw new InvalidOperationException("screen capture failed");
         } finally { g.ReleaseHdc(dst); }
@@ -164,8 +164,10 @@ class ScreenSampler {
       vsum += v;
       if (s <= 0) continue;
       double w = s * s * v;
-      int slot = Lamp.NearestSlot(h);
-      fb[slot] += w;
+      // share the weight between the two table hues around h, so a hue on a boundary doesn't swap bins
+      int lo = n - 1; while (lo > 0 && Lamp.Hues[lo] > h) lo--;
+      int hi = (lo + 1) % n; double span = (Lamp.Hues[hi] - Lamp.Hues[lo] + 360) % 360, f = (h - Lamp.Hues[lo] + 360) % 360 / span;
+      fb[lo] += w * (1 - f); fb[hi] += w * f;
     }
     double px1 = (x1 - x0) * (y1 - y0);
     for (int i = 0; i < n; i++) fb[i] /= px1;
@@ -283,10 +285,11 @@ class Hub {
   int fruitlessSweeps;
   volatile bool sweeping;
 
-  public volatile bool SyncOn = true, Single = false, Running = true;
+  public volatile bool SyncOn = true, Single = false, Running = true, PhoneOn = true;
   public RectangleF[] Regions = { new RectangleF(0, 0, 0.5f, 1), new RectangleF(0.5f, 0, 0.5f, 1) };  // screen fractions, lamp a / b
   public volatile int ShowA = -2, ShowB = -2;   // what the screen says per lamp; -1 = black screen, -2 = sync off
   public volatile string Error;
+  volatile string captureError;   // screen capture only: cleared by the next good frame
   // music layer (see Music/): when MusicOn and audio is flowing, the mixer drives the lamps instead of the screen loop
   public volatile bool MusicOn, PingPong, UseCover;
   public volatile int Steps = BrightnessSteps.Default;   // brightness levels on the lamp; pushed to the board, which steps one level per press
@@ -313,14 +316,15 @@ class Hub {
     return J.Http(b.Url + path + (query.Length > 0 ? "?" + query : ""), post, timeoutMs);
   }
 
-  public void SetMusic(bool on, bool auto = false) {
+  readonly object musicGate = new object();
+  public void SetMusic(bool on, bool auto = false) { lock (musicGate) {
     MusicOn = on; Auto = on && auto;
     try {
       if (on) { if (Music == null) Music = new MusicEngine(this); Music.Start(); }
       else if (Music != null) Music.Stop();
     } catch (Exception ex) { Error = "Music: " + ex.Message; MusicOn = false; }
     SaveSettings();
-  }
+  } }
 
   // The home screen's four choices: "auto", "screen", "music", "colour". All but Colour mean screen mode on the boards.
   public void Choose(string c) {
@@ -390,9 +394,10 @@ class Hub {
           int ca = cur[0], cb = Single ? cur[0] : cur[1];
           ShowA = sa.Dark ? -1 : ca; ShowB = sb.Dark ? -1 : cb;
           if (now - lastSend >= 0.1 && !(MusicOn && Music != null && Music.Active)) { SendUdp("a=" + Part(ca, sa) + " b=" + Part(cb, sb)); lastSend = now; }
-          Error = null;
+          if (Error == captureError) Error = null;
+          captureError = null;
         } else { ShowA = ShowB = -2; }
-      } catch (Exception ex) { Error = ex.Message; }
+      } catch (Exception ex) { Error = captureError = ex.Message; }
       System.Threading.Thread.Sleep(Math.Max(10, 100 - (int)((clock.Elapsed.TotalSeconds - started) * 1000)));  // ~10 frames/s = send rate
     }
   }
@@ -622,7 +627,9 @@ class Hub {
   public void Search() { fruitlessSweeps = 0; lastSweep = DateTime.MinValue; }   // look for missing boards now, not after the back-off
 
   // ---- commands ----
-  public void Cmd(string query) {  // lamp control: every board gets it (idempotent, so peer forwarding doubling up is harmless)
+  public void Cmd(string query) {
+    if (query.Contains("mode=sync") && !SyncOn) { SyncOn = true; SaveSettings(); }
+     // lamp control: every board gets it (idempotent, so peer forwarding doubling up is harmless)
     foreach (Board b in Live()) CmdTo(b, query);
   }
   public void Config(Board b, string query) { ThreadPool.QueueUserWorkItem(delegate { try { Call(b, "/config", query, null, 2000); } catch { } }); }
@@ -702,6 +709,7 @@ class Hub {
       if (!File.Exists(settingsPath)) return;
       foreach (string line in File.ReadAllLines(settingsPath)) {
         if (line == "sync=0") SyncOn = false;
+        if (line == "phone=0") PhoneOn = false;
         if (line == "single=1") Single = true;
         if (line == "music=1") MusicOn = true;
         if (line.StartsWith("auto=")) { ChoiceSaved = true; Auto = line == "auto=1"; }
@@ -735,7 +743,7 @@ class Hub {
   public void SaveSettings() {
     lock (saveLock) try {
       Directory.CreateDirectory(Path.GetDirectoryName(settingsPath));
-      List<string> lines = new List<string> { "sync=" + (SyncOn ? 1 : 0), "single=" + (Single ? 1 : 0), "music=" + (MusicOn ? 1 : 0), "auto=" + (Auto ? 1 : 0), "pingpong=" + (PingPong ? 1 : 0), "cover=" + (UseCover ? 1 : 0), "delay=" + SoundDelayMs, "hotkey=" + Hotkey, "steps=" + Steps,
+      List<string> lines = new List<string> { "sync=" + (SyncOn ? 1 : 0), "phone=" + (PhoneOn ? 1 : 0), "single=" + (Single ? 1 : 0), "music=" + (MusicOn ? 1 : 0), "auto=" + (Auto ? 1 : 0), "pingpong=" + (PingPong ? 1 : 0), "cover=" + (UseCover ? 1 : 0), "delay=" + SoundDelayMs, "hotkey=" + Hotkey, "steps=" + Steps,
         "voice=" + (VoiceOn ? 1 : 0), "loud=" + (LoudOn ? 1 : 0), "loudmode=" + (LoudToggle ? "toggle" : "colour"), "loudsens=" + LoudSens, "mic=" + MicId };
       lock (boards) foreach (KeyValuePair<string, string[]> kv in known) lines.Add("board=" + kv.Key + "," + kv.Value[0] + "," + kv.Value[1]);
       for (int i = 0; i < 2; i++) {
@@ -898,6 +906,7 @@ class Btn : Control {
     Cursor = Cursors.Hand; Font = UI.Body; ForeColor = UI.Text;
     Size = new Size(Math.Max(UI.D(88), TextRenderer.MeasureText(text, UI.Body).Width + UI.D(34)), UI.D(36));
   }
+  protected override void OnKeyDown(KeyEventArgs e) { if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) OnClick(EventArgs.Empty); base.OnKeyDown(e); }
   public void Select(bool v) { if (Selected != v) { Selected = v; Invalidate(); } }
   protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
   protected override void OnMouseLeave(EventArgs e) { hover = false; down = false; Invalidate(); base.OnMouseLeave(e); }
@@ -948,6 +957,7 @@ class Toggle : Control {  // iOS switch: green track, white knob that slides
       Invalidate();
     };
   }
+  protected override void OnKeyDown(KeyEventArgs e) { if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) OnClick(EventArgs.Empty); base.OnKeyDown(e); }
   protected override void Dispose(bool d) { if (d) anim.Dispose(); base.Dispose(d); }
   protected override void OnClick(EventArgs e) { on = !on; anim.Start(); if (Changed != null) Changed(this, e); base.OnClick(e); }
   protected override void OnPaint(PaintEventArgs e) {
@@ -972,6 +982,12 @@ class Slider : Control {
   bool drag;
   public Slider() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true); Cursor = Cursors.Hand; Height = UI.D(32); }
   int K { get { return UI.D(28); } }
+  protected override bool IsInputKey(Keys k) { return k == Keys.Left || k == Keys.Right || base.IsInputKey(k); }
+  protected override void OnKeyDown(KeyEventArgs e) {
+    int v = Math.Max(Minimum, Math.Min(Maximum, Value + (e.KeyCode == Keys.Left ? -1 : e.KeyCode == Keys.Right ? 1 : 0)));
+    if (v != Value) { Value = v; Invalidate(); if (Changed != null) Changed(this, EventArgs.Empty); if (Released != null) Released(this, EventArgs.Empty); }
+    base.OnKeyDown(e);
+  }
   void SetFrom(int x) {
     float t = Math.Max(0, Math.Min(1, (x - K / 2f) / Math.Max(1, Width - K)));
     int v = Minimum + (int)Math.Round(t * (Maximum - Minimum));
@@ -1710,8 +1726,7 @@ class BoardsPage : Page {
     if (sig.ToString() == shown) return;  // rebuild only when something changed, so buttons don't flicker
     shown = sig.ToString();
     list.SuspendLayout();
-    foreach (Control c in list.Controls) c.Dispose();
-    list.Controls.Clear();
+    while (list.Controls.Count > 0) list.Controls[0].Dispose();
     if (live.Count == 0) {
       Label l = UI.Wrap("No boards found yet.\n\nCheck the board is powered and on the same WiFi as this laptop. When Windows asks, allow Lamp Sync on Private networks. A new board needs its WiFi set first: see \"Add a board\" below.", UI.Body, UI.Dim);
       l.Height = UI.D(120);
@@ -1757,6 +1772,8 @@ class BoardsPage : Page {
       o.Select(hasPow && J.Int(s, "irpow") == pw); o.Enabled = hasPow;
       o.Click += delegate { s["irpow"] = pw; hub.Config(b, "irpow=" + pw); shown = null; };
     }
+    if (b.V >= 4 && !b.Foreign && b.Key != null)
+      c.Add(UI.Label("Backup hotspot password: " + AccessStore.Sha256("hotspot|" + b.Key).Substring(0, 10) + "  (write it down)", UI.Small, UI.Dim)).Location = new Point(UI.D(22), UI.D(72));
     if (v2 && !hasPow) c.Add(UI.Label("Reflash the board to unlock this.", UI.Small, UI.Dim)).Location = new Point(x + UI.D(8), UI.D(150));
     Btn wifi = c.Add(new Btn("Change WiFi")), ident = c.Add(new Btn("Identify")), page = c.Add(new Btn("Phone page"));
     wifi.Enabled = ident.Enabled = v2;

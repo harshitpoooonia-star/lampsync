@@ -27,10 +27,10 @@ public static class DelayCalibrator {
 
   static float Clean(float v) { return float.IsNaN(v) || float.IsInfinity(v) ? 0 : v; }
 
-  // SoundDelayMs to use for a measured round trip: sound lag minus the lamps' own lag, within the slider's range.
+  // SoundDelayMs to use for a measured round trip, within the slider's range. The mixer takes the lamps' own lag off when it sends.
   public static int ToSliderMs(double offsetMs) {
     if (double.IsNaN(offsetMs)) return -1;
-    return (int)Math.Max(0, Math.Min(500, Math.Round(offsetMs - IrBudget.LagSeconds * 1000)));
+    return (int)Math.Max(0, Math.Min(500, Math.Round(offsetMs)));
   }
 
   // Hardware part: 3 clicks through the default output, listened to on a microphone that is not Bluetooth (opening a Bluetooth

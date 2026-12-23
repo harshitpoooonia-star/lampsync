@@ -66,7 +66,7 @@ public class WindowsSpec {
   }
 
   [Fact] public void ButtonsSwitchesAndSlidersTakeKeys() {
-    KnownGap.Reproduces("F-WIN-02", () => {
+    KnownGap.Fixed("F-WIN-02", () => {
       foreach (Type t in new[] { Page("Btn"), Page("Toggle"), Page("Slider") })
         Assert.True(t.BaseType.Name == "ButtonBase" || t.BaseType.Name == "TrackBar" || t.BaseType.Name == "CheckBox" ||
           t.GetMethods(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.DeclaredOnly)
@@ -96,7 +96,7 @@ public class WindowsSpec {
     string setup = Repo.Read("SETUP.md"), ino = Repo.Read("firmware/lamp_hub/lamp_hub.ino");
     bool recalibrate = Repo.Read("web/index.html").Contains("Recalibrate");
     Assert.Contains("const int VERSION = 4;", ino); Assert.Equal(5, BrightnessSteps.Default);
-    KnownGap.Reproduces("F-WIN-06", () => {
+    KnownGap.Fixed("F-WIN-06", () => {
       if (claim == "firmware") Assert.DoesNotContain("lamp_hub v2", setup);
       else if (claim == "folder") Assert.DoesNotContain("Documents/Arduino", setup);
       else if (claim == "secret") Assert.False(ino.Contains("ota_secret.h.example") && setup.Contains("There is nothing to edit"));

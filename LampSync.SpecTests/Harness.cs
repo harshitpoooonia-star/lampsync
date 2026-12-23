@@ -132,6 +132,7 @@ public class HarnessTests {
 static class KnownGap {
   // For the groundwork inside a body: a failure here means the test is broken, not that the bug is still there.
   public static void Setup(bool ok, string what) { if (!ok) throw new InvalidOperationException("setup: " + what); }
+  public static void Fixed(string finding, Action wanted) { wanted(); }   // was a gap, now a normal test
   public static void Reproduces(string finding, Action wanted) {
     try { wanted(); } catch (Xunit.Sdk.XunitException) { return; }   // any other exception is a broken test, so let it through
     throw new Xunit.Sdk.XunitException(finding + " looks fixed: remove KnownGap.Reproduces and keep its body as a normal test");

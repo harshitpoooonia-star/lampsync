@@ -238,9 +238,9 @@ public class CoverAndCalibrationTests {
     Assert.True(double.IsNaN(DelayCalibrator.OffsetMs(null, 44100, 0.5)));
   }
 
-  [Fact] public void SliderValueClampedAndSubtractsLampLag() {
+  [Fact] public void SliderValueIsTheSoundDelayClamped() {
     IrBudget.LagSeconds = 0.12;
-    Assert.Equal(180, DelayCalibrator.ToSliderMs(300)); Assert.Equal(500, DelayCalibrator.ToSliderMs(5000)); Assert.Equal(0, DelayCalibrator.ToSliderMs(50)); Assert.Equal(-1, DelayCalibrator.ToSliderMs(double.NaN));
+    Assert.Equal(300, DelayCalibrator.ToSliderMs(300)); Assert.Equal(500, DelayCalibrator.ToSliderMs(5000)); Assert.Equal(50, DelayCalibrator.ToSliderMs(50)); Assert.Equal(-1, DelayCalibrator.ToSliderMs(double.NaN));
   }
 }
 

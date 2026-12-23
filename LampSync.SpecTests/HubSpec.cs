@@ -379,7 +379,7 @@ public class HubSpec {
   }
 
   // ---- settings ----
-  static readonly string[] SettingKeys = { "sync", "single", "music", "auto", "pingpong", "cover", "delay", "hotkey", "steps", "voice", "loud", "loudmode", "loudsens", "mic", "board", "ra", "rb" };
+  static readonly string[] SettingKeys = { "sync", "phone", "single", "music", "auto", "pingpong", "cover", "delay", "hotkey", "steps", "voice", "loud", "loudmode", "loudsens", "mic", "board", "ra", "rb" };
   static string Dump(Hub h) {
     List<string> l = new List<string> { "" + h.SyncOn, "" + h.Single, "" + h.MusicOn, "" + h.Auto, "" + h.PingPong, "" + h.UseCover, "" + h.VoiceOn, "" + h.LoudOn, "" + h.LoudToggle,
       "" + h.LoudSens, h.MicId, h.Hotkey, "" + h.Steps, "" + h.SoundDelayMs };
@@ -406,7 +406,7 @@ public class HubSpec {
       }
       List<string> keys = new List<string>(); foreach (string line in File.ReadAllLines(path)) keys.Add(line.Substring(0, line.IndexOf('=')));
       foreach (string k in keys) Assert.Contains(k, SettingKeys);
-      Assert.True(keys.Count == 16 + Known(h).Count, why);
+      Assert.True(keys.Count == 17 + Known(h).Count, why);
       Assert.False(File.Exists(path + ".tmp"), why);
     }
   }

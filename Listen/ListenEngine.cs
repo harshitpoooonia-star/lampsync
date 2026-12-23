@@ -59,7 +59,7 @@ class ListenEngine : IDisposable {
     try {
       MicSource s = new MicSource(m.Id);
       s.Block += OnBlock;
-      s.Failed += delegate (string why) { Status = "Microphone stopped: " + why; };
+      s.Failed += delegate (string why) { Status = "Microphone stopped: " + why; ThreadPool.QueueUserWorkItem(delegate { lock (gate) { if (mic == s) { StopVoice(); StopMic(); } } }); };
       s.Start();
       mic = s; MicName = m.Name; openId = m.Id;
       return true;
