@@ -207,7 +207,7 @@ class RemoteServer {
     }
     MusicEngine m = hub.Music;
     return new Dictionary<string, object> {
-      { "online", hub.Live().Count }, { "soundbar", hub.Soundbar() }, { "mode", J.Str(st, "mode") }, { "fx", J.Int(st, "fx") },
+      { "online", hub.Live().Count }, { "soundbar", hub.Soundbar() }, { "speaker", hub.SpeakerOn }, { "mode", J.Str(st, "mode") }, { "fx", J.Int(st, "fx") },
       { "steps", st == null ? hub.Steps : Math.Max(2, J.Int(st, "steps")) }, { "single", hub.Single },
       { "choice", hub.Choice(st) }, { "doing", hub.Doing(st) }, { "sync", hub.SyncOn }, { "music", hub.MusicOn }, { "pingpong", hub.PingPong }, { "cover", hub.UseCover },
       { "bpm", m != null && m.Bpm.HasValue ? (object)Math.Round(m.Bpm.Value) : null }, { "lamps", lamps }
