@@ -239,7 +239,7 @@ void applySync(int i, const String &v) {  // "colour,bright%,dark"
   lamps[i].syncDark = v.substring(b + 1).toInt() != 0;
 }
 
-void apply(const String &text) {
+void apply(const String &text, bool owner = true) {   // owner: may change settings (steps, calib)
   int mask = 3;
   bool changed = false;
   int pos = 0;
@@ -255,8 +255,8 @@ void apply(const String &text) {
     else if (k == "mode") { for (int m = 0; m < 5; m++) if (v == MODE_NAMES[m]) mode = (Mode)m; changed = true; }
     else if (k == "fx" && (n == 11 || n == 15 || n == 19 || n == 23)) { fx = n; mode = FX; for (auto &l : lamps) l.shown = -1; changed = true; }
     else if (k == "speed") { speed = constrain(n, 1, 8); changed = true; }
-    else if (k == "steps") { steps = constrain(n, 2, 10); calibrate(); changed = true; }
-    else if (k == "calib") calibrate();
+    else if (k == "steps" && owner) { steps = constrain(n, 2, 10); calibrate(); changed = true; }
+    else if (k == "calib" && owner) calibrate();
     else if (k == "identify") { int m = v == "a" ? 1 : v == "b" ? 2 : 3; for (int i = 0; i < 2; i++) if (m & (1 << i)) lamps[i].identUntil = millis() + 3000; }
     else for (int i = 0; i < 2; i++) {
       if (!(mask & (1 << i))) continue;
@@ -349,10 +349,12 @@ void startSetupMode() {
   WiFi.setAutoReconnect(false);  // a STA hunting for a missing network hops channels and drops phones off the hotspot
   WiFi.disconnect();
   WiFi.mode(WIFI_AP_STA);
-  WiFi.softAP(("LampHub-" + boardId).c_str(), SETUP_PASS);
+  // a claimed board gets its own hotspot password (the laptop's Boards page shows it); only an open one keeps the public default
+  String pass = acc.locked() ? Access::sha256("hotspot|" + acc.admin).substring(0, 10) : String(SETUP_PASS);
+  WiFi.softAP(("LampHub-" + boardId).c_str(), pass.c_str());
   dns.start(53, "*", WiFi.softAPIP());
   lastRetry = millis();
-  Serial.println("SETUP hotspot LampHub-" + boardId + " (password " + SETUP_PASS + "), open http://192.168.4.1");
+  Serial.println("SETUP hotspot LampHub-" + boardId + " (password " + pass + "), open http://192.168.4.1");
 }
 
 void network() {
@@ -421,7 +423,7 @@ void readUdp() {
       for (int i = 0; i < npeers; i++) if (peers[i].id == id) k = i;
       if (k < 0) { k = npeers < 4 ? npeers++ : nextPeer; nextPeer = (nextPeer + 1) % 4; }  // full: replace the oldest
       peers[k].id = id; peers[k].ip = udp.remoteIP();  // a board's address can change after a router restart
-    } else if (acc.udpAllowed(s)) apply(s);   // a locked board drops lines without a valid key
+    } else if (acc.udpAllowed(s)) apply(s, !acc.locked() || s.startsWith("k=" + acc.admin + " "));   // a locked board drops lines without a valid key
   }
 }
 
@@ -472,7 +474,7 @@ void handleCmd() {
   if (!allowed() || !authorize(false)) return;
   String s;
   for (int i = 0; i < server.args(); i++) { if (server.argName(i) == "k") continue; s += server.argName(i) + "=" + server.arg(i) + " "; }
-  apply(s);
+  apply(s, !acc.locked() || acc.isAdmin(server.arg("k")));
   if (!acc.locked()) for (int i = 0; i < npeers; i++) sendUdp(peers[i].ip, PORT, s);  // keep the other board in step. A locked board never relays: whoever answers "hello" would receive the sender's key.
   server.send(200, "text/plain", "ok");
 }
@@ -512,7 +514,7 @@ void handleScan() {  // async so IR and HTTP keep running; call again until "net
 
 void handleWifi() {
   if (!allowed()) return;
-  if (!setupMode && !authorize(true)) return;   // in hotspot mode the board has no network to protect: whoever joined the hotspot may set its WiFi
+  if ((!setupMode || acc.locked()) && !authorize(true)) return;
   String s = server.arg("ssid"), p = server.arg("pass");
   if (!s.length() || s.length() > 32) { server.send(400, "text/plain", "Network name must be 1-32 characters."); return; }
   if (p.length() > 63 || (p.length() && p.length() < 8)) { server.send(400, "text/plain", "WiFi passwords are 8-63 characters (or empty for an open network)."); return; }

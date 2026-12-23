@@ -140,7 +140,7 @@ public class ListenSpec {
       b.Join(hub);
       if (!Hear(e, "screen sync", 0.9f)) return;
       Assert.True(b.WaitFor("/cmd?mode=sync&lamp=both&power=1"));
-      KnownGap.Reproduces("F-LIS-03", () => Assert.True(hub.SyncOn, "the board is in Screen mode but the screen stream is still off"));
+      KnownGap.Fixed("F-LIS-03", () => Assert.True(hub.SyncOn, "the board is in Screen mode but the screen stream is still off"));
     }
   }
 
@@ -457,7 +457,7 @@ public class ListenSpec {
   }
 
   [Fact] public void ADeadMicrophoneIsNotReportedAsListening() {
-    KnownGap.Reproduces("F-LIS-07", () => {
+    KnownGap.Fixed("F-LIS-07", () => {
       Hub hub = Make.Hub(); hub.LoudOn = true;
       using (ListenEngine e = new ListenEngine(hub)) {
         // the state after MicSource.Failed (an unplugged microphone): the source is still held and Status says it stopped

@@ -151,7 +151,7 @@ button:disabled{cursor:default;transform:none}
 <script>
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-let KEY=localStorage.k||'', S=null, target='both', busy=0, note='', noteTimer=0;   // KEY: this device's own token, given only after the PC's owner approved it
+let KEY=localStorage.k||'', S=null, target='both', note='', noteTimer=0;   // KEY: this device's own token, given only after the PC's owner approved it
 const COLORS=[[4,'#ff0000','red'],[8,'#ff4000','red-orange'],[12,'#ff8000','orange'],[16,'#ffb000','amber'],[20,'#ffff00','yellow'],[5,'#00ff00','green'],[9,'#00ff80','spring green'],[13,'#00ffff','cyan'],[17,'#00b0ff','sky blue'],[21,'#0080ff','azure'],[10,'#3050ff','light blue'],[6,'#0000ff','blue'],[14,'#8000ff','purple'],[18,'#c000ff','violet'],[22,'#ff00c0','pink'],[7,'#ffffff','white']];
 const MODES=[['rainbow','Rainbow'],['party','Party'],['fx','Effects']];
 const SCENES=[
@@ -177,7 +177,7 @@ const put=(sel,html)=>{const t=$(sel).cloneNode(false);t.innerHTML=html;morph($(
 const say=(sel,text)=>{const e=$(sel);if(e.textContent!==text)e.textContent=text};   // a rewritten live region is read out again
 function refused(m){note=m;clearTimeout(noteTimer);noteTimer=setTimeout(()=>{note='';draw()},4000);draw()}
 async function api(p,q){
-  if(!KEY){showPair();return}
+  if(!KEY){if($('#pairWait').style.display!=='block')showPair();return}
   const u='/api/'+p+(q?'?'+q:'');
   try{const r=await fetch(u,{headers:{'x-key':KEY}});const j=await r.json();if(r.status==401){KEY='';delete localStorage.k;showPair(j.error);return}if(r.status==403){p==='state'?lock(j.error):refused(j.error);return}if(j.error)throw j.error;$('#lock').classList.remove('show');$('#banner').classList.remove('show');S=j;draw()}
   catch(e){say('#status','Can’t reach your PC');$('#dot').className='dot';$('#banner').classList.add('show')}
@@ -201,7 +201,7 @@ $('#pairBtn').onclick=async()=>{
     },1500);
   }catch(e){$('#lockMsg').textContent='Can’t reach your PC. Check that Lamp Sync is running and this phone is on the same Wi-Fi.'}
 };
-const cmd=q=>{navigator.vibrate&&navigator.vibrate(8);busy=Date.now();api('cmd','q='+encodeURIComponent(q))};
+const cmd=q=>{navigator.vibrate&&navigator.vibrate(8);api('cmd','q='+encodeURIComponent(q))};
 function lampArg(){return 'lamp='+target}
 function draw(){
   if(!S)return;

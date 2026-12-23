@@ -1,5 +1,7 @@
 # Lamp Sync spec
 
+**Fixed since the pinned commit** (their tests are now normal regression tests; the rows below describe the old code): F-ACC-05, F-ACC-06, F-ACC-07, F-API-02, F-API-03, F-API-04, F-BRD-01, F-BRD-02, F-HUB-05, F-LIS-03, F-LIS-07, F-MUS-02, F-MUS-06, F-WEB-02, F-WEB-03, F-WEB-04, F-WIN-02, F-WIN-06.
+
 Pinned commit: `a05722bf515845c38c67537a7d162449cda044b2` (firmware v4 and the app that goes with it). Every citation in this folder is `file:line` at that commit.
 
 This says what the app and the board do today, one testable statement per row, and which check holds each one. Where the code falls short of what it should do, the row is a finding (`F-...`) with a test that reproduces it.
@@ -29,7 +31,7 @@ By harm the order is different. The four gaps that a device on your WiFi or a vi
 | 3 | The iPhone app cannot pair with the laptop, and Xcode should refuse to build its widget (F-IOS-01, F-IOS-02). | 11 | `IosCanPairWithTheLaptopsLink`, `IosExtensionBundleIdSitsUnderTheApps`, then MT-IOS-01 to MT-IOS-05 |
 | 4 | Music flashes miss the beat and the command limit (F-MUS-01, F-MUS-02, F-MUS-05, F-MUS-06, F-MUS-07, F-MUS-10). | 8 | `NeverMoreThanEightSendsInAnySecond`, `CalibratedDelayPutsTheLampChangeOnTheSound`, `SilenceHandsBackAfter2sAndNoBeatIsFlashedAfterTheSound`, `NextBeatPredictionWithin30msAtAnyMoment`, `OneLedModeSpendsTheWholeBudgetOnWhatIsSent`, `FastTempoIsNotReadAtHalfSpeed` |
 | 5 | Removing a device or switching phones off can come undone (F-ACC-05, F-ACC-07, F-API-03). | 6 | `OneFailedReadKeepsTheOldFile`, `ARemovalThatCannotBeSavedIsReported`, `SwitchingPhoneControlOffSurvivesARestart` |
-| 6 | Screen mode chosen from the Movie scene, the iPhone or by voice leaves screen sync off, so the lamps freeze (F-WEB-02, F-IOS-03, F-LIS-03). One line in `Hub.Cmd` fixes all three, tried on a copy. The tests `webMovie` and `IosModePickerTurnsScreenSyncOn` can go then. | 3 | `ModeSyncAloneLeavesScreenSyncOff`, `VoiceScreenSyncStartsTheScreenStream` |
+| 6 | Screen mode chosen from the Movie scene, the iPhone or by voice leaves screen sync off, so the lamps freeze (F-WEB-02, F-IOS-03, F-LIS-03). One line in `Hub.Cmd` fixes all three, tried on a copy. The tests `webMovie` and `IosModePickerTurnsScreenSyncOn` can go then. | 3 | `ModeSyncAloneTurnsScreenSyncOn`, `VoiceScreenSyncStartsTheScreenStream` |
 
 | Rank | The IDs behind the count |
 |---|---|

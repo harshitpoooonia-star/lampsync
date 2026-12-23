@@ -121,7 +121,7 @@ public class ScreenSpec {
   }
 
   [Fact] public void WholeFrameJitterBetweenTwoHuesFlickers() {
-    KnownGap.Reproduces("F-HUB-05", () => {
+    KnownGap.Fixed("F-HUB-05", () => {
       Random r = new Random(Seed); ScreenSampler s = new ScreenSampler(); double now = 0; int cur = -1, changes = 0;
       for (int k = 0; k <= Frames; k++) {
         int next = See(s, Solid(Color.FromArgb(255, 95 + r.Next(2), 0)), cur, now += 0.1);

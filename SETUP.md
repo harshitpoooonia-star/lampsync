@@ -1,7 +1,7 @@
 # Lamp Sync setup
 
 ```
-Lamp Sync app (laptop) ──WiFi──▶ ESP32 (lamp_hub v2) ──IR LED──▶ lamp(s)
+Lamp Sync app (laptop) ──WiFi──▶ ESP32 (lamp_hub v3) ──IR LED──▶ lamp(s)
 phone browser          ──WiFi──▶ (each board drives the lamp its LED points at)
 ```
 
@@ -20,12 +20,12 @@ Each ESP32 needs only a USB phone charger. Nothing stays plugged into the laptop
 
 ## 2. Flash each ESP32 (once)
 
-1. Open `Documents/Arduino/lamp_hub/lamp_hub.ino` in the Arduino IDE. There is nothing to edit.
+1. Open `firmware/lamp_hub/lamp_hub.ino` in the Arduino IDE. Copy `ota_secret.h.example` to `ota_secret.h` and set your OTA password; nothing else needs editing.
 2. Select the board "ESP32 Dev Module" and the board's COM port, then upload.
 
 **Later updates can go over WiFi (no USB):**
 
-1. Compile in `Documents/Arduino/lamp_hub` (`arduino-cli compile --fqbn esp32:esp32:esp32 --output-dir build .`).
+1. Compile in `firmware/lamp_hub` (`arduino-cli compile --fqbn esp32:esp32:esp32 --output-dir build .`).
 2. Push the result by IP with `espota.exe` (in `%LOCALAPPDATA%\Arduino15\packages\esp32\hardware\esp32\<version>\tools\`): `espota.exe -i <board IP> -a <password> -f build\lamp_hub.ino.bin`. The password is `OTA_PASS` in `lamp_hub/ota_secret.h`; keep that file private and out of this document.
 3. Wait about 15 s, then open `http://<board IP>/state` to confirm the board is back. Its settings are kept.
 
@@ -38,7 +38,7 @@ Notes:
 The board only works on **2.4 GHz** WiFi. Pick either way:
 
 - **From the laptop, over USB:** in Lamp Sync → **Boards** → *Add a board*, pick the board's COM port, then click **Set up WiFi over USB**. Choose your network from the list the board sees, then type the password.
-- **From your phone:** a board with no WiFi opens a hotspot called **LampHub-XXXX** (password `lampsetup`). Join it; the setup page opens by itself, or go to http://192.168.4.1. Pick your network and type the password.
+- **From your phone:** a board with no WiFi opens a hotspot called **LampHub-XXXX** (password `lampsetup` on a new board; a claimed board has its own, shown on the Boards page, so write it down). Join it; the setup page opens by itself, or go to http://192.168.4.1. Pick your network and type the password.
 
 The board saves a network only after it has connected to it. If your WiFi goes down for a minute, the board opens its hotspot again and keeps retrying your network every 2 minutes.
 
@@ -68,14 +68,14 @@ Closing the window keeps screen sync running in the tray. Click the tray icon to
 
 ## 5. Phone
 
-Open **http://lamps.local**. With two boards, the board for the second lamp is **http://lamps2.local**. If neither loads (some Android phones), use the board's IP address from the Boards page. The phone page has the same lamp controls, plus WiFi under Settings.
+Open **http://lamps.local**. With two boards, the board for the second lamp is **http://lamps2.local**. If neither loads (some Android phones), use the board's IP address from the Boards page. A locked board serves no controls: open the link on the app's Phone page, ask for access and approve it on the laptop.
 
 ## Behaviour in Screen mode
 
 - Each lamp follows the dominant colour of its screen area.
 - If an area stays black for 0.5 s (a video fade or loading screen), that lamp turns off. It turns back on when the picture returns.
-- Brightness steps up and down with the screen. The lamp has only 3 steps.
-- If brightness ever gets out of step, use Settings → Recalibrate on the phone page.
+- Brightness steps up and down with the screen. The default is 5 steps.
+- If brightness ever gets out of step, use **Reset to darkest** on the Music page.
 
 ## Troubleshooting
 
@@ -92,7 +92,7 @@ Open **http://lamps.local**. With two boards, the board for the second lamp is *
   - Protected video captures as a black screen.
   - Turn off "hardware acceleration" in the browser's settings.
   - YouTube and local video files aren't affected.
-- **Tests (no hardware):** `dotnet test LampSync.Tests` (29 tests for the music layer).
+- **Tests (no hardware):** `dotnet test LampSync.Tests` (music, listening and access tests).
 - **Rebuild the app:** `dotnet build LampSync.csproj -c Release -o build`. The result is `build\Lamp Sync.exe`; keep the NAudio DLLs next to it. The old single-file `csc` build no longer works, because the music layer uses NAudio and Windows media APIs.
 - **Self-check** (`SyncSelfCheck.cs`) still targets the old build and is not wired to the new one yet.
 

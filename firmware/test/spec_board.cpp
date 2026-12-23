@@ -16,6 +16,7 @@ struct Failure { int line; std::string detail; };
 #define CHECK(c) do { if (!(c)) throw Failure{__LINE__, #c}; } while (0)
 #define CHECKM(c, msg) do { if (!(c)) throw Failure{__LINE__, std::string(#c) + " | " + (msg)}; } while (0)
 // passes while the bug is there; fails the day the spec's condition holds
+#define FIXED_GAP(id, wanted) do { if (!(wanted)) throw Failure{__LINE__, id " is back: " #wanted}; } while (0)
 #define KNOWN_GAP(id, wanted) do { if (wanted) throw Failure{__LINE__, id " looks fixed: " #wanted}; } while (0)
 
 int main(int argc, char **argv) {
@@ -736,7 +737,7 @@ CASE(brd_gap_hotspot_wifi_change) {
   WiFi.known["Stranger"] = "fake-pass-333"; WiFi.begun.clear();
   http("/wifi", {{"ssid", "Stranger"}, {"pass", "fake-pass-333"}}, HTTP_POST, "192.168.4.1");   // no key
   run(1000);
-  KNOWN_GAP("F-BRD-01", fake::flash["ssid"] == "HomeNet" && !std::count(WiFi.begun.begin(), WiFi.begun.end(), "Stranger"));
+  FIXED_GAP("F-BRD-01", fake::flash["ssid"] == "HomeNet" && !std::count(WiFi.begun.begin(), WiFi.begun.end(), "Stranger"));
 }
 
 CASE(brd_gap_token_changes_steps) {
@@ -746,7 +747,7 @@ CASE(brd_gap_token_changes_steps) {
   bool viaHttp = steps != 3 || lamps[0].calib != 0;
   udpIn("k=" + key(2) + " steps=9 calib=1");
   bool viaUdp = steps == 9 || lamps[0].calib != 0;
-  KNOWN_GAP("F-BRD-02", !viaHttp && !viaUdp);
+  FIXED_GAP("F-BRD-02", !viaHttp && !viaUdp);
 }
 
 CASE(brd_gap_fake_hellos_evict_peer) {

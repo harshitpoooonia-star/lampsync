@@ -41,7 +41,10 @@ public class AccessStore {
   public AccessStore(string path, Func<byte[], byte[]> protect, Func<byte[], byte[]> unprotect) {
     this.path = path; this.protect = protect; this.unprotect = unprotect;
     LockBoards = true;
-    if (!Load() || AdminKey == null) { AdminKey = RandomHex(16); secret = null; }
+    if (!Load() || AdminKey == null) {
+      try { if (File.Exists(path)) File.Copy(path, path + "." + DateTime.UtcNow.Ticks + ".unread"); } catch { }   // keep the old keys and devices recoverable
+      AdminKey = RandomHex(16); secret = null;
+    }
     if (secret == null) { secret = RandomHex(16); Save(); }
   }
 
@@ -141,6 +144,10 @@ public class AccessStore {
   }
 
   // The device behind a token, or null when the token is wrong, the device is switched off, or the kill switch is on.
+  public bool Known(string token) {   // approved before, even if switched off or blocked now
+    lock (gate) return !string.IsNullOrEmpty(token) && devices.Exists(delegate (Device d) { return Same(d.Token, token); });
+  }
+
   public Device Find(string token, DateTime now) {
     if (string.IsNullOrEmpty(token)) return null;
     lock (gate) {
@@ -233,6 +240,8 @@ public class AccessStore {
     } catch { devices.Clear(); AdminKey = secret = null; return false; }   // unreadable (another Windows user, damaged): start closed, with a new admin key
   }
 
+  public string SaveError;   // set while the last save failed: changes are lost on restart
+
   void Save() {
     try {
       StringBuilder s = new StringBuilder();
@@ -240,7 +249,9 @@ public class AccessStore {
       foreach (Device d in devices)
         s.Append("dev=").Append(d.Id).Append('\t').Append(d.Name).Append('\t').Append(d.Token).Append('\t').Append(d.Added.Ticks.ToString(CultureInfo.InvariantCulture)).Append('\t').Append(d.Enabled ? 1 : 0).Append('\t').Append(d.ViewOnly ? 1 : 0).Append('\n');
       Directory.CreateDirectory(Path.GetDirectoryName(path));
-      File.WriteAllBytes(path, protect(Encoding.UTF8.GetBytes(s.ToString())));
-    } catch { }
+      File.WriteAllBytes(path + ".tmp", protect(Encoding.UTF8.GetBytes(s.ToString())));
+      if (File.Exists(path)) File.Replace(path + ".tmp", path, null); else File.Move(path + ".tmp", path);
+      SaveError = null;
+    } catch (Exception ex) { SaveError = "Couldn't save the device list, so this change is lost on restart: " + ex.Message; }
   }
 }

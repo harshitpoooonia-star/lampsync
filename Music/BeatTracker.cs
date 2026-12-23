@@ -40,7 +40,7 @@ public class BeatTracker {
       if (++inHop >= hop) {
         double on = Math.Max(0, hopMax - prevEnv);
         prevEnv = hopMax; hopMax = 0; inHop = 0;
-        onset[frame % Len] = on; frame++;
+        onset[frame % Len] = on; frame++; phase++;
         if (frame % 20 == 0) Analyse();   // every 100 ms
       }
     }

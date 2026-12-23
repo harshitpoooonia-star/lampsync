@@ -151,6 +151,7 @@ class HomePage : Panel {
       return;
     }
     view.Visible = deny.Visible = false;
+    if (access.SaveError != null) { Say("Something needs a look", access.SaveError, "Settings", delegate { Open(0); }); return; }
     if (hub.Error != null) { Say("Something needs a look", hub.Error, "Settings", delegate { Open(0); }); return; }
     foreach (Board b in hub.Live())
       if (b.Foreign || (b.Locked && b.V < 4)) { Say("A board can't be used", "Open Boards to see why.", "Open", delegate { Open(4); }); return; }

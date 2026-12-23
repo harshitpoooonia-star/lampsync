@@ -122,7 +122,7 @@ public class MusicSpec {
   [Fact] public void NextBeatPredictionWithin30msRightAfterAnAnalysis() { Assert.InRange(WorstPhase(31, r => r.Next(90, 110) / 10.0 + 0.001), 0, 0.03); }
 
   [Fact] public void NextBeatPredictionWithin30msAtAnyMoment() {
-    KnownGap.Reproduces("F-MUS-06", () => Assert.InRange(WorstPhase(32, r => r.Next(90, 110) / 10.0 + 0.09), 0, 0.03));
+    KnownGap.Fixed("F-MUS-06", () => Assert.InRange(WorstPhase(32, r => r.Next(90, 110) / 10.0 + 0.09), 0, 0.03));
   }
 
   [Fact] public void FastTempoIsNotReadAtHalfSpeed() {
@@ -256,7 +256,7 @@ public class MusicSpec {
   }
 
   [Fact] public void CalibratedDelayPutsTheLampChangeOnTheSound() {
-    KnownGap.Reproduces("F-MUS-02", () => {
+    KnownGap.Fixed("F-MUS-02", () => {
       const double soundLag = 0.3;   // the calibrator heard the click 300 ms after playing it
       var flashes = Flashes(Beats(2, 1.0, m => m.SoundDelayMs = DelayCalibrator.ToSliderMs(soundLag * 1000)));
       KnownGap.Setup(flashes.Count > 0, "a flash was sent");
@@ -581,8 +581,8 @@ public class MusicSpec {
     quiet[20000] = 0.029f; Assert.True(double.IsNaN(DelayCalibrator.OffsetMs(quiet, 44100, 0.3)));   // under the 0.03 floor
     foreach (float[] m in new[] { null, new float[0] }) Assert.True(double.IsNaN(DelayCalibrator.OffsetMs(m, 44100, 0.3)));
     Assert.True(double.IsNaN(DelayCalibrator.OffsetMs(quiet, 0, 0.3)));
-    Assert.Equal(-1, DelayCalibrator.ToSliderMs(double.NaN)); Assert.Equal(0, DelayCalibrator.ToSliderMs(50));
-    Assert.Equal(180, DelayCalibrator.ToSliderMs(300)); Assert.Equal(500, DelayCalibrator.ToSliderMs(5000));
+    Assert.Equal(-1, DelayCalibrator.ToSliderMs(double.NaN)); Assert.Equal(50, DelayCalibrator.ToSliderMs(50));
+    Assert.Equal(300, DelayCalibrator.ToSliderMs(300)); Assert.Equal(500, DelayCalibrator.ToSliderMs(5000));
   }
 
   // ---------- settings, phone routes, tools ----------
