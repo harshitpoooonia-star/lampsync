@@ -42,7 +42,16 @@ public class AccessStore {
     this.path = path; this.protect = protect; this.unprotect = unprotect;
     LockBoards = true;
     if (!Load() || AdminKey == null) {
-      try { if (File.Exists(path)) File.Copy(path, path + "." + DateTime.UtcNow.Ticks + ".unread"); } catch { }   // keep the old keys and devices recoverable
+      if (File.Exists(path)) {   // keep the old keys and devices recoverable, and say so
+        string copy = path + "." + DateTime.UtcNow.Ticks + ".unread";
+        try {
+          File.Copy(path, copy);
+          LoadError = "The saved keys couldn't be read, so boards may not respond. Quit, rename " + Path.GetFileName(copy) + " back to " + Path.GetFileName(path) + " and start again.";
+        } catch {
+          keep = true;   // no copy, so the file is not written over
+          LoadError = "The saved keys couldn't be read, so boards may not respond. Restart Lamp Sync to try again.";
+        }
+      }
       AdminKey = RandomHex(16); secret = null;
     }
     if (secret == null) { secret = RandomHex(16); Save(); }
@@ -222,7 +231,10 @@ public class AccessStore {
   bool Load() {
     try {
       if (!File.Exists(path)) return false;
-      string text = Encoding.UTF8.GetString(unprotect(File.ReadAllBytes(path)));
+      byte[] raw = null;
+      for (int i = 0; raw == null; i++)   // another program (antivirus, backup) may hold the file for a moment
+        try { raw = File.ReadAllBytes(path); } catch (IOException) { if (i >= 4) throw; System.Threading.Thread.Sleep(200); }
+      string text = Encoding.UTF8.GetString(unprotect(raw));
       foreach (string line in text.Split('\n')) {
         string l = line.TrimEnd('\r');
         if (l.StartsWith("admin=")) AdminKey = l.Substring(6);
@@ -240,9 +252,12 @@ public class AccessStore {
     } catch { devices.Clear(); AdminKey = secret = null; return false; }   // unreadable (another Windows user, damaged): start closed, with a new admin key
   }
 
+  readonly bool keep;
+  public string LoadError { get; private set; }
   public string SaveError;   // set while the last save failed: changes are lost on restart
 
   void Save() {
+    if (keep) return;
     try {
       StringBuilder s = new StringBuilder();
       s.Append("admin=").Append(AdminKey).Append('\n').Append("secret=").Append(secret).Append('\n').Append("block=").Append(BlockAll ? 1 : 0).Append('\n').Append("lockboards=").Append(LockBoards ? 1 : 0).Append('\n');

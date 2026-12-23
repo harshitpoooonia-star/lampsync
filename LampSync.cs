@@ -629,7 +629,12 @@ class Hub {
   // ---- commands ----
   public void Cmd(string query) {
     if (query.Contains("mode=sync") && !SyncOn) { SyncOn = true; SaveSettings(); }
-     // lamp control: every board gets it (idempotent, so peer forwarding doubling up is harmless)
+    if (query.StartsWith("spk=")) {   // one board only: two presses of Power or Mute cancel out
+      Board one = Live().Find(delegate (Board b) { return J.Int(b.State, "bar") > 0; });
+      if (one != null) CmdTo(one, query);
+      return;
+    }
+    // lamp control: every board gets it (idempotent, so peer forwarding doubling up is harmless)
     foreach (Board b in Live()) CmdTo(b, query);
   }
   public void Config(Board b, string query) { ThreadPool.QueueUserWorkItem(delegate { try { Call(b, "/config", query, null, 2000); } catch { } }); }

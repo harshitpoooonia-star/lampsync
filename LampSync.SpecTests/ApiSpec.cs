@@ -252,6 +252,25 @@ public class ApiSpec {
     });
   }
 
+  [Fact] public void ASlowRequestIsCutOff() {
+    using (Rig g = new Rig()) {
+      var clock = System.Diagnostics.Stopwatch.StartNew();
+      string[] drip = new string[60]; for (int i = 0; i < drip.Length; i++) drip[i] = "G";   // one byte per 80 ms, never finished
+      try { g.Phone.Raw(drip); } catch (IOException) { }
+      Assert.True(clock.ElapsedMilliseconds < 4500, "held for " + clock.ElapsedMilliseconds + " ms");
+    }
+  }
+
+  [Fact] public void SoundbarCommandGoesToOneBoard() {
+    using (Rig g = new Rig()) using (FakeBoard other = new FakeBoard()) {
+      Board b = other.Join(g.Hub, "hello id=EF48 v=4 drives=b locked=0");
+      foreach (Board x in g.Hub.Live()) x.State["bar"] = 1;
+      g.Hub.Cmd("spk=mute");
+      SpinWait.SpinUntil(() => g.Board.Seen("/cmd").Count + other.Seen("/cmd").Count > 0, 3000); Thread.Sleep(300);
+      Assert.Equal(1, g.Board.Seen("/cmd").Count + other.Seen("/cmd").Count);
+    }
+  }
+
   [Fact] public void HeadersInASecondPacketStillCount() {
     KnownGap.Fixed("F-API-04", () => {
       using (Rig g = new Rig()) {

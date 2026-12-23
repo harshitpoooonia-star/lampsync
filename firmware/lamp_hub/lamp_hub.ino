@@ -383,8 +383,11 @@ void tryStep() {
   }
 }
 
+bool apPrivate = false;  // the open hotspot has this board's own password, so whoever joined it is the owner
+
 void startSetupMode() {
   setupMode = true;
+  apPrivate = acc.locked();
   WiFi.setAutoReconnect(false);  // a STA hunting for a missing network hops channels and drops phones off the hotspot
   WiFi.disconnect();
   WiFi.mode(WIFI_AP_STA);
@@ -554,7 +557,8 @@ void handleScan() {  // async so IR and HTTP keep running; call again until "net
 
 void handleWifi() {
   if (!allowed()) return;
-  if ((!setupMode || acc.locked()) && !authorize(true)) return;
+  // the setup page has no key: on a private hotspot (and off every other network) the hotspot password is the proof
+  if (!(setupMode && apPrivate && WiFi.status() != WL_CONNECTED) && !authorize(true)) return;
   String s = server.arg("ssid"), p = server.arg("pass");
   if (!s.length() || s.length() > 32) { server.send(400, "text/plain", "Network name must be 1-32 characters."); return; }
   if (p.length() > 63 || (p.length() && p.length() < 8)) { server.send(400, "text/plain", "WiFi passwords are 8-63 characters (or empty for an open network)."); return; }
