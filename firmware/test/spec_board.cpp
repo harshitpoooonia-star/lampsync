@@ -734,10 +734,19 @@ CASE(brd_gap_hotspot_wifi_change) {
   up(); acc.claim(String(key(1))); saveAccess();
   WiFi.st = WL_DISCONNECTED; run(61000);
   CHECK(WiFi.status() != WL_CONNECTED && acc.locked());
-  WiFi.known["Stranger"] = "fake-pass-333"; WiFi.begun.clear();
-  http("/wifi", {{"ssid", "Stranger"}, {"pass", "fake-pass-333"}}, HTTP_POST, "192.168.4.1");   // no key
+  FIXED_GAP("F-BRD-01", WiFi.apPass != "lampsetup" && WiFi.apPass.length() == 10);
+  WiFi.known["NewRouter"] = "fake-pass-333"; WiFi.begun.clear();
+  // the setup page sends no key
+  CHECK(http("/wifi", {{"ssid", "NewRouter"}, {"pass", "fake-pass-333"}}, HTTP_POST, "192.168.4.1").code == 200);
   run(1000);
-  FIXED_GAP("F-BRD-01", fake::flash["ssid"] == "HomeNet" && !std::count(WiFi.begun.begin(), WiFi.begun.end(), "Stranger"));
+  CHECK(std::count(WiFi.begun.begin(), WiFi.begun.end(), "NewRouter"));
+}
+
+CASE(brd_hotspot_opened_before_the_claim_still_needs_the_key) {
+  up(); WiFi.st = WL_DISCONNECTED; run(61000);
+  CHECK(WiFi.apPass == "lampsetup");
+  acc.claim(String(key(1))); WiFi.begun.clear();
+  CHECK(http("/wifi", {{"ssid", "Stranger"}, {"pass", "fake-pass-333"}}, HTTP_POST, "192.168.4.1").code == 401);
 }
 
 CASE(brd_gap_token_changes_steps) {

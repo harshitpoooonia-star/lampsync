@@ -252,6 +252,15 @@ public class ApiSpec {
     });
   }
 
+  [Fact] public void ASlowRequestIsCutOff() {
+    using (Rig g = new Rig()) {
+      var clock = System.Diagnostics.Stopwatch.StartNew();
+      string[] drip = new string[60]; for (int i = 0; i < drip.Length; i++) drip[i] = "G";   // one byte per 80 ms, never finished
+      try { g.Phone.Raw(drip); } catch (IOException) { }
+      Assert.True(clock.ElapsedMilliseconds < 4500, "held for " + clock.ElapsedMilliseconds + " ms");
+    }
+  }
+
   [Fact] public void SoundbarCommandGoesToOneBoard() {
     using (Rig g = new Rig()) using (FakeBoard other = new FakeBoard()) {
       Board b = other.Join(g.Hub, "hello id=EF48 v=4 drives=b locked=0");

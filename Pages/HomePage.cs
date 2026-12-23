@@ -185,6 +185,7 @@ class HomePage : Panel {
       return;
     }
     view.Visible = deny.Visible = false;
+    if (access.LoadError != null) { Say("Something needs a look", access.LoadError, "Settings", delegate { Open(0); }); return; }
     if (access.SaveError != null) { Say("Something needs a look", access.SaveError, "Settings", delegate { Open(0); }); return; }
     if (hub.Error != null) { Say("Something needs a look", hub.Error, "Settings", delegate { Open(0); }); return; }
     foreach (Board b in hub.Live())

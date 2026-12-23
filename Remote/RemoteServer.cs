@@ -66,7 +66,8 @@ class RemoteServer {
         IPAddress from = ((IPEndPoint)c.Client.RemoteEndPoint).Address;
         NetworkStream s = c.GetStream();
         byte[] buf = new byte[4096]; int n = 0, got;
-        do { got = s.Read(buf, n, buf.Length - n); n += got; } while (got > 0 && n < buf.Length && Encoding.ASCII.GetString(buf, 0, n).IndexOf("\r\n\r\n") < 0);
+        System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();   // one deadline for the whole request, not per read
+        do { c.ReceiveTimeout = Math.Max(1, 3000 - (int)clock.ElapsedMilliseconds); got = s.Read(buf, n, buf.Length - n); n += got; } while (got > 0 && n < buf.Length && Encoding.ASCII.GetString(buf, 0, n).IndexOf("\r\n\r\n") < 0);
         string head = Encoding.ASCII.GetString(buf, 0, Math.Max(0, n));
         int eol = head.IndexOf("\r\n"); if (eol < 0) return;
         string[] rl = head.Substring(0, eol).Split(' ');
