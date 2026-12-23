@@ -5,9 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Lamp Sync">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme:dark)">
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme:light)">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icon.png">
 <title>Lamp Sync</title>
@@ -19,86 +20,92 @@
   --glow-a:#222; --glow-b:#222;
   --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","Segoe UI",Roboto,sans-serif;
 }
-@media (prefers-color-scheme:light){:root{--bg:#f2f2f7;--label:#000;--label2:rgba(60,60,67,.6);--label3:rgba(60,60,67,.3);--fill:rgba(120,120,128,.16);--card:rgba(255,255,255,.78);--sep:rgba(60,60,67,.18);--blue:#007aff;--green:#34c759}}
+@media (prefers-color-scheme:light){:root{--bg:#f2f2f7;--label:#000;--label2:rgba(60,60,67,.6);--label3:rgba(60,60,67,.3);--fill:rgba(120,120,128,.16);--card:rgba(255,255,255,.78);--sep:rgba(60,60,67,.18);--blue:#007aff;--green:#34c759;--orange:#8a4100}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;background:var(--bg);color:var(--label);font:17px/1.3 var(--font);-webkit-font-smoothing:antialiased;overscroll-behavior:none}
+html{font-size:106.25%}
+@supports (font:-apple-system-body) and (-webkit-touch-callout:none){html{font:-apple-system-body}}   /* follows the iPhone's Text Size setting */
+html,body{margin:0;background:var(--bg);color:var(--label);overscroll-behavior:none}
+body{font:1rem/1.3 var(--font);-webkit-font-smoothing:antialiased}
 /* Content layer: the lamps' own colours glow behind everything */
 .glow{position:fixed;inset:-20% -20% auto -20%;height:70%;z-index:0;pointer-events:none;filter:blur(70px);opacity:.55;transition:opacity .6s}
 .glow i{position:absolute;width:55%;height:70%;border-radius:50%;transition:background .6s}
 .glow i:first-child{left:5%;top:0;background:var(--glow-a)} .glow i:last-child{right:5%;top:10%;background:var(--glow-b)}
 main{position:relative;z-index:1;padding:calc(env(safe-area-inset-top) + 18px) 16px calc(env(safe-area-inset-bottom) + 110px);max-width:560px;margin:auto}
-h1{font-size:34px;font-weight:700;letter-spacing:.37px;margin:8px 4px 2px}
+h1{font-size:2rem;font-weight:700;letter-spacing:.37px;margin:8px 4px 2px}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--label3)} .dot.on{background:var(--green)}
-h2{font-size:13px;font-weight:600;color:var(--label2);text-transform:uppercase;letter-spacing:.2px;margin:24px 16px 7px}
+h2{font-size:.765rem;font-weight:600;color:var(--label2);text-transform:uppercase;letter-spacing:.2px;margin:24px 16px 7px}
 [hidden]{display:none!important}
 .page{display:none}.page.show{display:block;animation:in .35s ease}
 @keyframes in{from{opacity:0;transform:translateY(8px)}to{opacity:1}}
 .card{background:var(--card);border-radius:22px;overflow:hidden;-webkit-backdrop-filter:blur(30px) saturate(1.6);backdrop-filter:blur(30px) saturate(1.6)}
 .row{display:flex;align-items:center;gap:12px;padding:12px 16px;min-height:52px}
 .row+.row{border-top:.5px solid var(--sep)}
-.row .t{flex:1}.row .s{display:block;color:var(--label2);font-size:13px}
+.row .t{flex:1;min-width:0}.row .s{display:block;color:var(--label2);font-size:.765rem}
 .lamps{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:26px 0 22px}
-.lamp{border:0;background:none;color:var(--label);font:600 17px var(--font);display:flex;flex-direction:column;align-items:center;gap:10px;padding:8px}
-.lamp b{font-weight:600}.lamp small{color:var(--label2);font-size:13px;font-weight:400;min-height:1.3em}
+.lamp{border:0;background:none;color:var(--label);font:600 1rem var(--font);display:flex;flex-direction:column;align-items:center;gap:10px;padding:8px}
+.lamp b{font-weight:600}.lamp small{color:var(--label2);font-size:.765rem;font-weight:400;min-height:1.3em}
 .orb{display:block;width:128px;height:128px;border-radius:50%;background:#2c2c2e;box-shadow:inset 0 1px 0 rgba(255,255,255,.25);transition:background .4s,box-shadow .4s;margin-bottom:6px}
 .orb.lit{box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 0 48px 8px var(--c)}
 .lamp[aria-pressed=true] .orb{outline:3px solid var(--label);outline-offset:5px}
-.headline{text-align:center;font-size:24px;font-weight:700;margin:0 4px 4px;display:flex;align-items:center;justify-content:center;gap:8px}
+.headline{text-align:center;font-size:1.41rem;font-weight:700;margin:0 4px 4px;display:flex;align-items:center;justify-content:center;gap:8px}
 .dot{flex:none}
 .levels{display:flex;gap:3px;height:48px;border-radius:14px;overflow:hidden}
 .levels button{flex:1;border:0;padding:0;background:var(--fill)}.levels button.on{background:var(--label)}
-.link{display:block;margin:12px auto 0;border:0;background:none;color:var(--blue);font:17px var(--font);min-height:44px;padding:0 12px}
+.link{display:block;margin:12px auto 0;border:0;background:none;color:var(--blue);font:1rem var(--font);min-height:44px;padding:0 12px}
 .top{display:flex;justify-content:space-between;margin-bottom:6px}
 .round{width:46px;height:46px;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;color:var(--label);background:var(--fill)}
 .round svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round}
-/* iOS switch */
-.sw{width:51px;height:31px;border-radius:16px;background:var(--fill);position:relative;flex:none;border:0;padding:0;transition:background .25s}
-.sw::after{content:"";position:absolute;left:2px;top:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 3px 8px rgba(0,0,0,.25),0 1px 1px rgba(0,0,0,.16);transition:transform .25s cubic-bezier(.3,1.4,.5,1)}
-.sw.on{background:var(--green)}.sw.on::after{transform:translateX(20px)}
-.colors{display:grid;grid-template-columns:repeat(8,1fr);gap:10px;padding:16px}
+/* iOS switch: a 31px track inside a 44px tap area */
+.sw{width:51px;height:44px;margin:-6px 0;position:relative;flex:none;border:0;padding:0;background:none}
+.sw::before,.sw::after{content:"";position:absolute}
+.sw::before{inset:6.5px 0;border-radius:16px;background:var(--fill);transition:background .25s}
+.sw::after{left:2px;top:8.5px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 3px 8px rgba(0,0,0,.25),0 1px 1px rgba(0,0,0,.16);transition:transform .25s cubic-bezier(.3,1.4,.5,1)}
+.sw.on::before{background:var(--green)}.sw.on::after{transform:translateX(20px)}
+.colors{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:8px;padding:16px}
 .colors button{aspect-ratio:1;border-radius:50%;border:0;box-shadow:inset 0 1px 0 rgba(255,255,255,.4),inset 0 0 0 1px var(--sep);position:relative}
 .colors button.on::after{content:"";position:absolute;inset:-5px;border-radius:50%;border:2.5px solid var(--label)}
-.fx{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:12px 16px}
-.pill{border:0;border-radius:12px;background:var(--fill);color:var(--label);font:600 14px var(--font);padding:11px 4px}
+.fx{display:grid;grid-template-columns:repeat(auto-fit,minmax(3.4rem,1fr));gap:8px;padding:12px 16px}
+.pill{border:0;border-radius:12px;background:var(--fill);color:var(--label);font:600 .824rem var(--font);min-height:44px;padding:11px 4px}
 .pill.on{background:var(--blue);color:#fff}
-.muted{color:var(--label2);font-size:13px;margin:8px 16px 0}
+.muted{color:var(--label2);font-size:.765rem;margin:8px 16px 0}
 .err{color:var(--orange)}
 /* Functional layer: the only Liquid Glass here, the four choices */
 nav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 12px);z-index:5;display:flex;gap:4px;padding:5px;border-radius:999px;width:min(528px,calc(100% - 32px));
   background:rgba(60,60,67,.28);-webkit-backdrop-filter:blur(24px) saturate(1.8);backdrop-filter:blur(24px) saturate(1.8);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -1px 0 rgba(255,255,255,.06),0 10px 30px rgba(0,0,0,.35)}
 @media (prefers-color-scheme:light){nav{background:rgba(255,255,255,.5)}}
-nav button{flex:1;border:0;background:none;color:var(--label);font:600 15px var(--font);min-height:46px;border-radius:999px;padding:0 4px}
+nav button{flex:1;border:0;background:none;color:var(--label);font:600 min(.882rem,20px) var(--font);min-height:46px;border-radius:999px;padding:0 4px}
 nav button.on{background:var(--blue);color:#fff}
 button{cursor:pointer;transition:transform .15s,background .2s}
 button:active{transform:scale(.96)}
+button:disabled{cursor:default;transform:none}
 :focus-visible{outline:3px solid var(--blue);outline-offset:2px}
-@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
-.banner{display:none;margin:0 0 14px;padding:12px 16px;border-radius:16px;background:rgba(255,159,10,.18);color:var(--orange);font-size:15px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+.banner{display:none;position:sticky;top:calc(env(safe-area-inset-top) + 8px);z-index:4;margin:0 0 14px;padding:12px 16px;border-radius:16px;background:linear-gradient(rgba(255,159,10,.18),rgba(255,159,10,.18)) var(--bg);color:var(--orange);font-size:.882rem}
 .banner.show{display:block}
-.scenes{margin-bottom:12px;display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
-.scene{border:0;border-radius:20px;background:var(--card);color:var(--label);font:600 12px var(--font);padding:14px 4px 11px;display:flex;flex-direction:column;align-items:center;gap:8px}
+.scenes{margin-bottom:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(3.7rem,1fr));gap:10px}
+.scene{border:0;border-radius:20px;background:var(--card);color:var(--label);font:600 .706rem var(--font);padding:14px 4px 11px;display:flex;flex-direction:column;align-items:center;gap:8px}
 .scene i{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-style:normal}
 .scene svg{width:20px;height:20px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.lock{position:fixed;inset:0;z-index:9;background:var(--bg);display:none;align-items:center;justify-content:center;text-align:center;padding:32px}
+.lock{position:fixed;inset:0;z-index:9;background:var(--bg);display:none;align-items:center;justify-content:center;text-align:center;padding:32px;overflow:auto}
 .lock.show{display:flex}.lock p{color:var(--label2);max-width:300px;margin-left:auto;margin-right:auto}
-.lock input{font:inherit;width:100%;max-width:300px;box-sizing:border-box;margin:16px 0 12px;padding:13px 16px;border-radius:14px;border:0;background:var(--card);color:var(--label);font-size:17px;text-align:center}
-.lock .go{font:inherit;display:block;margin:0 auto;padding:13px 26px;border:0;border-radius:14px;background:#0a84ff;color:#fff;font-size:17px;font-weight:600}
-.lock .code{font-size:52px;font-weight:700;letter-spacing:.12em;margin:14px 0}
+.lock input{font:inherit;width:100%;max-width:300px;box-sizing:border-box;margin:16px 0 12px;padding:13px 16px;border-radius:14px;border:0;background:var(--card);color:var(--label);font-size:1rem;text-align:center}
+.lock .go{font:inherit;display:block;margin:0 auto;padding:13px 26px;border:0;border-radius:14px;background:#0a84ff;color:#fff;font-size:1rem;font-weight:600}
+.lock .code{font-size:min(3.06rem,72px);font-weight:700;letter-spacing:.12em;margin:14px 0}
 </style>
 </head>
 <body>
 <div class="glow"><i></i><i></i></div>
 <main>
   <div class="banner" id="banner">Can’t reach your PC. Check that Lamp Sync is running and this phone is on the same Wi-Fi.</div>
+  <div class="banner" id="missing" role="alert"></div>
   <section class="page show" id="p-lamps">
     <div class="top">
       <button class="round" id="power" aria-label="All lamps off"><svg viewBox="0 0 24 24"><path d="M12 3v9M6.4 6.6a8 8 0 1 0 11.2 0"/></svg></button>
-      <button class="round" id="gear" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg></button>
+      <button class="round" id="gear" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>
     </div>
-    <div class="banner" id="missing"></div>
     <div class="lamps" id="lamps"></div>
-    <p class="headline"><span class="dot" id="dot"></span><span id="status">Connecting…</span></p>
+    <p class="headline"><span class="dot" id="dot"></span><span id="status" role="status">Connecting…</span></p>
     <div id="colourBox" hidden>
       <h2 id="forWhom">Colour for both lamps</h2>
       <div class="card"><div class="colors" id="colors"></div></div>
@@ -116,7 +123,7 @@ button:active{transform:scale(.96)}
     <h2>Scenes</h2>
     <div class="scenes" id="scenes"></div>
     <h2>Effects</h2>
-    <div class="card"><div class="fx" id="modes" style="grid-template-columns:repeat(3,1fr)"></div><div class="fx" id="fx" style="padding-top:0"></div></div>
+    <div class="card"><div class="fx" id="modes"></div><div class="fx" id="fx" style="padding-top:0"></div></div>
     <h2>Music</h2>
     <div class="card">
       <div class="row"><div class="t">Ping-pong<span class="s">Alternate beats between the two lamps</span></div><button class="sw" id="sw-pingpong" role="switch" aria-label="Ping-pong"></button></div>
@@ -144,8 +151,8 @@ button:active{transform:scale(.96)}
 <script>
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-let KEY=localStorage.k||'', S=null, target='both', busy=0;   // KEY: this device's own token, given only after the PC's owner approved it
-const COLORS=[[4,'#ff0000','red'],[8,'#ff4000','vermilion'],[12,'#ff8000','orange'],[16,'#ffb000','amber'],[20,'#ffff00','yellow'],[5,'#00ff00','green'],[9,'#00ff80','mint'],[13,'#00ffff','cyan'],[17,'#00b0ff','sky'],[21,'#0080ff','azure'],[10,'#3050ff','royal blue'],[6,'#0000ff','blue'],[14,'#8000ff','violet'],[18,'#c000ff','purple'],[22,'#ff00c0','magenta'],[7,'#ffffff','white']];
+let KEY=localStorage.k||'', S=null, target='both', busy=0, note='', noteTimer=0;   // KEY: this device's own token, given only after the PC's owner approved it
+const COLORS=[[4,'#ff0000','red'],[8,'#ff4000','red-orange'],[12,'#ff8000','orange'],[16,'#ffb000','amber'],[20,'#ffff00','yellow'],[5,'#00ff00','green'],[9,'#00ff80','spring green'],[13,'#00ffff','cyan'],[17,'#00b0ff','sky blue'],[21,'#0080ff','azure'],[10,'#3050ff','light blue'],[6,'#0000ff','blue'],[14,'#8000ff','purple'],[18,'#c000ff','violet'],[22,'#ff00c0','pink'],[7,'#ffffff','white']];
 const MODES=[['rainbow','Rainbow'],['party','Party'],['fx','Effects']];
 const SCENES=[
  ['Reading','#ff9f0a','<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2"/>',['lamp=both&c=7','lamp=both&lvl=MAX']],
@@ -156,11 +163,24 @@ $('#scenes').innerHTML=SCENES.map(([n,c,ic],i)=>`<button class="scene" data-s="$
 $$('.scene').forEach(b=>b.onclick=async()=>{for(const q of SCENES[b.dataset.s][3]){await cmd(q.replace('MAX',(S?S.steps:5)-1));await new Promise(r=>setTimeout(r,250))}});
 const FX=[[11,'Flash'],[15,'Strobe'],[19,'Fade'],[23,'Smooth']];
 $('#host').textContent=location.host;
+// Redraw in place: replacing the buttons would drop VoiceOver's (and the keyboard's) position on every poll.
+function morph(was,now){
+  if(was.nodeName!==now.nodeName){was.replaceWith(now);return}
+  if(was.nodeType===3){if(was.data!==now.data)was.data=now.data;return}
+  for(const {name} of [...was.attributes])if(!now.hasAttribute(name))was.removeAttribute(name);
+  for(const {name,value} of now.attributes)if(was.getAttribute(name)!==value)was.setAttribute(name,value);
+  const old=[...was.childNodes], next=[...now.childNodes];
+  next.forEach((n,i)=>old[i]?morph(old[i],n):was.append(n));
+  old.slice(next.length).forEach(n=>n.remove());
+}
+const put=(sel,html)=>{const t=$(sel).cloneNode(false);t.innerHTML=html;morph($(sel),t)};
+const say=(sel,text)=>{const e=$(sel);if(e.textContent!==text)e.textContent=text};   // a rewritten live region is read out again
+function refused(m){note=m;clearTimeout(noteTimer);noteTimer=setTimeout(()=>{note='';draw()},4000);draw()}
 async function api(p,q){
   if(!KEY){showPair();return}
   const u='/api/'+p+(q?'?'+q:'');
-  try{const r=await fetch(u,{headers:{'x-key':KEY}});const j=await r.json();if(r.status==401){KEY='';delete localStorage.k;showPair(j.error);return}if(r.status==403){lock(j.error);return}if(j.error)throw j.error;$('#lock').classList.remove('show');$('#banner').classList.remove('show');S=j;draw()}
-  catch(e){$('#status').textContent='Can’t reach your PC';$('#dot').className='dot';$('#banner').classList.add('show')}
+  try{const r=await fetch(u,{headers:{'x-key':KEY}});const j=await r.json();if(r.status==401){KEY='';delete localStorage.k;showPair(j.error);return}if(r.status==403){p==='state'?lock(j.error):refused(j.error);return}if(j.error)throw j.error;$('#lock').classList.remove('show');$('#banner').classList.remove('show');S=j;draw()}
+  catch(e){say('#status','Can’t reach your PC');$('#dot').className='dot';$('#banner').classList.add('show')}
 }
 function lock(m){$('#lock').classList.add('show');if(m)$('#lockMsg').textContent=m}
 let pairTimer=0;
@@ -186,35 +206,36 @@ function lampArg(){return 'lamp='+target}
 function draw(){
   if(!S)return;
   $('#dot').className='dot'+(S.online?' on':'');
-  $('#status').textContent=S.doing;
+  say('#status',S.doing);
   const [a,b]=S.lamps; const r=document.documentElement.style;
   r.setProperty('--glow-a',a.on?a.colour:'#222');r.setProperty('--glow-b',b.on?b.colour:'#222');
   const colour=S.choice==='colour'&&S.online>0;
   if(!colour||S.single)target='both';
   const gone=S.online?S.lamps.filter((l,i)=>!l.found&&!(S.single&&i)).map(l=>l.name+' lamp not found. Check that it has power.'):[];
-  $('#missing').textContent=gone.join(' ');$('#missing').classList.toggle('show',gone.length>0);
-  $('#lamps').innerHTML=S.lamps.map((l,i)=>`<button class="lamp" data-i="${i}" aria-label="${esc(l.name)}" aria-pressed="${target==='ab'[i]}">
+  const warn=[note,...gone].filter(Boolean).join(' ');
+  say('#missing',warn);$('#missing').classList.toggle('show',!!warn);
+  put('#lamps',S.lamps.map((l,i)=>`<button class="lamp" data-i="${i}" aria-label="${esc(l.name)}" aria-pressed="${target==='ab'[i]}"${colour&&!S.single?'':' disabled'}>
     <span class="orb ${l.on?'lit':''}" style="${l.on?`background:${esc(l.colour)};--c:${esc(l.colour)}`:''}"></span>
-    <b>${esc(l.name)}</b><small>${!l.power?'Off':''}</small></button>`).join('');
-  $$('#lamps .lamp').forEach(el=>el.onclick=()=>{if(!colour||S.single)return;const t='ab'[el.dataset.i];target=target===t?'both':t;draw()});
+    <b>${esc(l.name)}</b><small>${!l.power?'Off':''}</small></button>`).join(''));
+  $$('#lamps .lamp').forEach(el=>el.onclick=()=>{const t='ab'[el.dataset.i];target=target===t?'both':t;draw()});
   const any=S.lamps.some(l=>l.power);
   $('#power').setAttribute('aria-label',any?'All lamps off':'All lamps on');
   $$('#choice button').forEach(b=>{b.classList.toggle('on',b.dataset.c===S.choice);b.setAttribute('aria-pressed',b.dataset.c===S.choice)});
   $('#colourBox').hidden=!colour;
   const li=target==='b'?1:0, cur=S.lamps[li];
   $('#forWhom').textContent='Colour for '+(target==='both'?'both lamps':'the '+cur.name+' lamp');
-  $('#colors').innerHTML=COLORS.map(([c,h,n])=>`<button style="background:${h}" data-c="${c}" class="${cur.colourName&&cur.colour===h?'on':''}" aria-label="${n}"></button>`).join('');
+  put('#colors',COLORS.map(([c,h,n])=>{const on=!!cur.colourName&&cur.colour===h;return `<button style="background:${h}" data-c="${c}" class="${on?'on':''}" aria-pressed="${on}" aria-label="${n}"></button>`}).join(''));
   $$('#colors button').forEach(b=>b.onclick=()=>cmd(lampArg()+'&c='+b.dataset.c));
-  $('#levels').innerHTML=Array.from({length:S.steps},(_,i)=>`<button data-l="${i}" class="${i<=cur.level?'on':''}" aria-label="brightness ${i+1} of ${S.steps}"></button>`).join('');
+  put('#levels',Array.from({length:S.steps},(_,i)=>`<button data-l="${i}" class="${i<=cur.level?'on':''}" aria-pressed="${i===cur.level}" aria-label="brightness ${i+1} of ${S.steps}"></button>`).join(''));
   $$('#levels button').forEach(b=>b.onclick=()=>cmd(lampArg()+'&lvl='+b.dataset.l));
-  $('#power-rows').innerHTML=S.lamps.map((l,i)=>`<div class="row"><div class="t">${esc(l.name)}<span class="s">${l.power?'On':'Off'}</span></div><button class="sw ${l.power?'on':''}" id="sw-${'ab'[i]}" role="switch" aria-checked="${l.power}" aria-label="${esc(l.name)} lamp"></button></div>`).join('');
+  put('#power-rows',S.lamps.map((l,i)=>`<div class="row"><div class="t">${esc(l.name)}<span class="s">${l.power?'On':'Off'}</span></div><button class="sw ${l.power?'on':''}" id="sw-${'ab'[i]}" role="switch" aria-checked="${l.power}" aria-label="${esc(l.name)} lamp"></button></div>`).join(''));
   S.lamps.forEach((l,i)=>$('#sw-'+'ab'[i]).onclick=()=>cmd(`lamp=${'ab'[i]}&power=${l.power?0:1}`));
-  $('#modes').innerHTML=MODES.map(([k,n])=>`<button class="pill ${S.mode===k?'on':''}" data-m="${k}">${n}</button>`).join('');
+  put('#modes',MODES.map(([k,n])=>`<button class="pill ${S.mode===k?'on':''}" data-m="${k}" aria-pressed="${S.mode===k}">${n}</button>`).join(''));
   $$('#modes button').forEach(b=>b.onclick=()=>cmd('mode='+b.dataset.m));
-  $('#fx').innerHTML=FX.map(([k,n])=>`<button class="pill ${S.mode==='fx'&&S.fx===k?'on':''}" data-f="${k}">${n}</button>`).join('');
+  put('#fx',FX.map(([k,n])=>{const on=S.mode==='fx'&&S.fx===k;return `<button class="pill ${on?'on':''}" data-f="${k}" aria-pressed="${on}">${n}</button>`}).join(''));
   $$('#fx button').forEach(b=>b.onclick=()=>cmd('fx='+b.dataset.f));
   for(const k of['pingpong','cover']){$('#sw-'+k).classList.toggle('on',!!S[k]);$('#sw-'+k).setAttribute('aria-checked',!!S[k])}
-  $('#bpm').textContent=S.music&&S.bpm?Math.round(S.bpm)+' BPM':'Use the cover of the playing song';
+  say('#bpm',S.music&&S.bpm?Math.round(S.bpm)+' BPM':'Use the cover of the playing song');
 }
 function page(p){$$('.page').forEach(x=>x.classList.toggle('show',x.id==='p-'+p));$('#choice').hidden=p!=='lamps';scrollTo(0,0)}
 $('#gear').onclick=$('#more').onclick=()=>page('more');
