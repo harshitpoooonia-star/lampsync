@@ -96,6 +96,43 @@ void sendNEC(gpio_num_t pin, uint8_t cmd) {
   carrier(pin, 560); gpio_set_level(pin, 0);
 }
 
+// ---------- Samsung soundbar ----------
+// Driven on both IR pins at once, so it works from whichever LED is wired and a bar that sees both gets one frame, not two.
+int bar = 0;  // the soundbar this board controls: 0 none, 1 remotes AH59-... (36 bit), 2 newer ones (address 0x2C)
+const char *BAR_KEYS[] = {"power", "up", "down", "mute"};
+const uint32_t BAR36[] = {0x00EF1, 0x0EE11, 0x01EE1, 0x08E71};
+const uint8_t BAR32[] = {0x1E, 0x17, 0x16, 0x1F};
+
+void mark(uint32_t us) {
+  uint32_t start = micros();
+  while (micros() - start < us) {
+    for (gpio_num_t p : IR_PIN) gpio_set_level(p, 1);
+    delayMicroseconds(9);
+    for (gpio_num_t p : IR_PIN) gpio_set_level(p, 0);
+    delayMicroseconds(17);
+  }
+}
+void sendBits(uint32_t v, int n, bool msbFirst, uint32_t markUs, uint32_t one, uint32_t zero) {
+  for (int i = 0; i < n; i++) { mark(markUs); delayMicroseconds((v >> (msbFirst ? n - 1 - i : i)) & 1 ? one : zero); }
+}
+void barPress(int key) {
+  if (bar == 1) for (int r = 0; r < 2; r++) {  // the real remote sends the frame twice
+    if (r) delayMicroseconds(55000);
+    mark(4500); delayMicroseconds(4450);
+    sendBits(0x0CF0, 16, true, 512, 1468, 490);
+    mark(512); delayMicroseconds(4450);
+    sendBits(BAR36[key], 20, true, 512, 1468, 490);
+    mark(512);
+  }
+  if (bar == 2) {
+    uint8_t c = BAR32[key];
+    mark(4500); delayMicroseconds(4500);
+    for (uint8_t b : {(uint8_t)0x2C, (uint8_t)0x2C, c, (uint8_t)~c}) sendBits(b, 8, false, 560, 1690, 560);
+    mark(560);
+  }
+  for (auto &l : lamps) l.lastPress = millis();  // leave a gap before the next lamp frame
+}
+
 // Every board tracks both lamps; only the lamps it DRIVEs get IR.
 void press(int i, int button) {
   if (DRIVE[i]) sendNEC(IR_PIN[i], button);
@@ -214,6 +251,7 @@ void load() {
   DRIVE[0] = m & 1; DRIVE[1] = m & 2;
   lampName[0] = prefs.getString("na", "Left"); lampName[1] = prefs.getString("nb", "Right");
   irPow = constrain(prefs.getUChar("irpow", 0), 0, 3);
+  bar = constrain(prefs.getUChar("bar", 0), 0, 2);
   savedSsid = prefs.getString("ssid", ""); savedPass = prefs.getString("pass", "");
   onResend = constrain((int)prefs.getUShort("onr", 30), 0, 600) * 1000UL;
   acc.admin = prefs.getString("adm", "");
@@ -254,6 +292,7 @@ void apply(const String &text, bool owner = true) {   // owner: may change setti
     else if (k == "lamp") mask = v == "a" ? 1 : v == "b" ? 2 : 3;
     else if (k == "mode") { for (int m = 0; m < 5; m++) if (v == MODE_NAMES[m]) mode = (Mode)m; changed = true; }
     else if (k == "fx" && (n == 11 || n == 15 || n == 19 || n == 23)) { fx = n; mode = FX; for (auto &l : lamps) l.shown = -1; changed = true; }
+    else if (k == "spk") { for (int b = 0; b < 4; b++) if (v == BAR_KEYS[b]) barPress(b); }
     else if (k == "speed") { speed = constrain(n, 1, 8); changed = true; }
     else if (k == "steps" && owner) { steps = constrain(n, 2, 10); calibrate(); changed = true; }
     else if (k == "calib" && owner) calibrate();
@@ -301,7 +340,7 @@ String stateJson() {  // never includes the WiFi password
   String j = "{\"id\":" + js(boardId) + ",\"v\":" + VERSION + ",\"drives\":" + js(driveStr()) +
              ",\"names\":[" + js(lampName[0]) + "," + js(lampName[1]) + "]" +
              ",\"ssid\":" + js(up ? WiFi.SSID() : savedSsid) + ",\"rssi\":" + (up ? WiFi.RSSI() : 0) +
-             ",\"ip\":" + js(up ? WiFi.localIP().toString() : String("")) + ",\"setup\":" + (setupMode ? "true" : "false") + ",\"irpow\":" + irPow +
+             ",\"ip\":" + js(up ? WiFi.localIP().toString() : String("")) + ",\"setup\":" + (setupMode ? "true" : "false") + ",\"irpow\":" + irPow + ",\"bar\":" + bar +
              ",\"mode\":\"" + MODE_NAMES[mode] + "\",\"fx\":" + fx + ",\"steps\":" + steps +
              ",\"speed\":" + speed + ",\"onr\":" + (onResend / 1000) + ",\"locked\":" + (acc.locked() ? "true" : "false") +
              ",\"sync\":" + (syncLive() ? "true" : "false") + ",\"lamps\":[";
@@ -475,14 +514,14 @@ void handleCmd() {
   String s;
   for (int i = 0; i < server.args(); i++) { if (server.argName(i) == "k") continue; s += server.argName(i) + "=" + server.arg(i) + " "; }
   apply(s, !acc.locked() || acc.isAdmin(server.arg("k")));
-  if (!acc.locked()) for (int i = 0; i < npeers; i++) sendUdp(peers[i].ip, PORT, s);  // keep the other board in step. A locked board never relays: whoever answers "hello" would receive the sender's key.
+  if (!acc.locked() && !server.hasArg("spk")) for (int i = 0; i < npeers; i++) sendUdp(peers[i].ip, PORT, s);  // keep the other board in step. A locked board never relays: whoever answers "hello" would receive the sender's key.
   server.send(200, "text/plain", "ok");
 }
 
 String cleanName(String s) { s.trim(); return s.substring(0, 20); }
 
 void handleConfig() {  // this board only: which lamps it drives, lamp names, blink to identify
-  bool settings = server.hasArg("drives") || server.hasArg("irpow") || server.hasArg("na") || server.hasArg("nb") || server.hasArg("onr");
+  bool settings = server.hasArg("drives") || server.hasArg("irpow") || server.hasArg("na") || server.hasArg("nb") || server.hasArg("onr") || server.hasArg("bar");
   if (!allowed() || !authorize(settings)) return;   // approved devices may identify a lamp; the rest is the admin's
   if (server.hasArg("onr")) { int sec = constrain(server.arg("onr").toInt(), 0, 600); onResend = sec * 1000UL; prefs.putUShort("onr", sec); }
   if (server.hasArg("drives")) {
@@ -491,6 +530,7 @@ void handleConfig() {  // this board only: which lamps it drives, lamp names, bl
     if (m) { prefs.putUChar("drive", m); setDrive(m); }
   }
   if (server.hasArg("irpow")) { irPow = constrain(server.arg("irpow").toInt(), 0, 3); prefs.putUChar("irpow", irPow); setIrPower(); }
+  if (server.hasArg("bar")) { bar = constrain(server.arg("bar").toInt(), 0, 2); prefs.putUChar("bar", bar); }
   for (int i = 0; i < 2; i++) {
     const char *k = i ? "nb" : "na";
     if (server.hasArg(k) && cleanName(server.arg(k)).length()) { lampName[i] = cleanName(server.arg(k)); prefs.putString(k, lampName[i]); }

@@ -124,6 +124,12 @@ button:disabled{cursor:default;transform:none}
     <div class="scenes" id="scenes"></div>
     <h2>Effects</h2>
     <div class="card"><div class="fx" id="modes"></div><div class="fx" id="fx" style="padding-top:0"></div></div>
+    <div id="bar" hidden>
+      <h2>Soundbar</h2>
+      <div class="card"><div class="fx">
+        <button class="pill" data-spk="power">Power</button><button class="pill" data-spk="down" aria-label="Volume down">Vol −</button>
+        <button class="pill" data-spk="up" aria-label="Volume up">Vol +</button><button class="pill" data-spk="mute">Mute</button></div></div>
+    </div>
     <h2>Music</h2>
     <div class="card">
       <div class="row"><div class="t">Ping-pong<span class="s">Alternate beats between the two lamps</span></div><button class="sw" id="sw-pingpong" role="switch" aria-label="Ping-pong"></button></div>
@@ -160,6 +166,7 @@ const SCENES=[
  ['Night','#ff6a3d','<path d="M20 14.5A8 8 0 1 1 9.5 4 6.5 6.5 0 0 0 20 14.5z"/>',['lamp=both&c=16','lamp=both&lvl=0']],
  ['Party','#ff2d92','<path d="M9 18V6l10-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/>',['mode=party']]];
 $('#scenes').innerHTML=SCENES.map(([n,c,ic],i)=>`<button class="scene" data-s="${i}"><i style="background:${c}"><svg viewBox="0 0 24 24">${ic}</svg></i>${n}</button>`).join('');
+$$('[data-spk]').forEach(b=>b.onclick=()=>cmd('spk='+b.dataset.spk));
 $$('.scene').forEach(b=>b.onclick=async()=>{for(const q of SCENES[b.dataset.s][3]){await cmd(q.replace('MAX',(S?S.steps:5)-1));await new Promise(r=>setTimeout(r,250))}});
 const FX=[[11,'Flash'],[15,'Strobe'],[19,'Fade'],[23,'Smooth']];
 $('#host').textContent=location.host;
@@ -230,6 +237,7 @@ function draw(){
   $$('#levels button').forEach(b=>b.onclick=()=>cmd(lampArg()+'&lvl='+b.dataset.l));
   put('#power-rows',S.lamps.map((l,i)=>`<div class="row"><div class="t">${esc(l.name)}<span class="s">${l.power?'On':'Off'}</span></div><button class="sw ${l.power?'on':''}" id="sw-${'ab'[i]}" role="switch" aria-checked="${l.power}" aria-label="${esc(l.name)} lamp"></button></div>`).join(''));
   S.lamps.forEach((l,i)=>$('#sw-'+'ab'[i]).onclick=()=>cmd(`lamp=${'ab'[i]}&power=${l.power?0:1}`));
+  $('#bar').hidden=!S.soundbar;
   put('#modes',MODES.map(([k,n])=>`<button class="pill ${S.mode===k?'on':''}" data-m="${k}" aria-pressed="${S.mode===k}">${n}</button>`).join(''));
   $$('#modes button').forEach(b=>b.onclick=()=>cmd('mode='+b.dataset.m));
   put('#fx',FX.map(([k,n])=>{const on=S.mode==='fx'&&S.fx===k;return `<button class="pill ${on?'on':''}" data-f="${k}" aria-pressed="${on}">${n}</button>`}).join(''));

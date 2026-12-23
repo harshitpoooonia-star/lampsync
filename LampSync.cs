@@ -648,6 +648,8 @@ class Hub {
 
   public Dictionary<string, object> AnyState() { foreach (Board b in Live()) if (b.State != null && J.Get(b.State, "lamps") != null) return b.State; return null; }
 
+  public bool HasSoundbar() { foreach (Board b in Live()) if (J.Int(b.State, "bar") > 0) return true; return false; }
+
   public string[] Names() {
     object[] n = J.Get(AnyState(), "names") as object[];
     return n != null && n.Length == 2 ? new string[] { n[0] as string ?? "Left", n[1] as string ?? "Right" } : new string[] { "Left", "Right" };
@@ -1721,7 +1723,7 @@ class BoardsPage : Page {
     StringBuilder sig = new StringBuilder();
     foreach (Board b in live) {
       Dictionary<string, object> s = b.State;
-      sig.Append(b.Ip + b.Id + b.V + b.Foreign + b.Drives + J.Str(s, "irpow") + J.Str(s, "ssid") + UI.Signal(J.Int(s, "rssi")) + string.Join("/", hub.Names()) + (s == null) + ";");
+      sig.Append(b.Ip + b.Id + b.V + b.Foreign + b.Drives + J.Str(s, "irpow") + J.Str(s, "bar") + J.Str(s, "ssid") + UI.Signal(J.Int(s, "rssi")) + string.Join("/", hub.Names()) + (s == null) + ";");
     }
     if (sig.ToString() == shown) return;  // rebuild only when something changed, so buttons don't flicker
     shown = sig.ToString();
@@ -1738,7 +1740,7 @@ class BoardsPage : Page {
   }
 
   Card BoardCard(Board b) {
-    Card c = new Card { Height = UI.D(196) };
+    Card c = new Card { Height = UI.D(240) };
     Dictionary<string, object> s = b.State;
     bool v2 = b.V >= 2;
     string[] names = hub.Names();
@@ -1771,6 +1773,17 @@ class BoardsPage : Page {
       o.Size = new Size(UI.D(96), UI.D(34)); o.Location = new Point(x, UI.D(142)); x = o.Right + UI.D(6);
       o.Select(hasPow && J.Int(s, "irpow") == pw); o.Enabled = hasPow;
       o.Click += delegate { s["irpow"] = pw; hub.Config(b, "irpow=" + pw); shown = null; };
+    }
+    c.Add(UI.Label("SOUNDBAR", UI.H2, UI.Dim)).Location = new Point(UI.D(22), UI.D(198));
+    string[] barNames = { "None", "Samsung (AH59)", "Samsung (newer)" };
+    bool hasBar = J.Get(s, "bar") != null;
+    x = UI.D(150);
+    for (int i = 0; i < 3; i++) {
+      int n = i;
+      Btn o = c.Add(new Btn(barNames[i]));
+      o.Size = new Size(Math.Max(UI.D(96), o.Width), UI.D(34)); o.Location = new Point(x, UI.D(188)); x = o.Right + UI.D(6);
+      o.Select(hasBar && J.Int(s, "bar") == n); o.Enabled = hasBar;
+      o.Click += delegate { s["bar"] = n; hub.Config(b, "bar=" + n); shown = null; };
     }
     if (b.V >= 4 && !b.Foreign && b.Key != null)
       c.Add(UI.Label("Backup hotspot password: " + AccessStore.Sha256("hotspot|" + b.Key).Substring(0, 10) + "  (write it down)", UI.Small, UI.Dim)).Location = new Point(UI.D(22), UI.D(72));
