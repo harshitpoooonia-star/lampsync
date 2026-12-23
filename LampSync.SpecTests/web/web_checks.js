@@ -39,6 +39,7 @@ function pc(u) {
   if (p === '/icon.png') return [200, 'image/png', read('web/icon.png')];
   if (p === '/api/pair') return json({ id: 'abc', code: '4821', name: u.searchParams.get('name'), expiresIn: 300 });
   if (p === '/api/pair/status') return json(fake.pair === 'approved' ? { status: 'approved', token: TOKEN } : { status: fake.pair });
+  if (fake.viewOnly && p.startsWith('/api/') && p !== '/api/state') return json({ error: 'This device may look but not control' }, 403);
   if (p.startsWith('/api/')) return fake.deny ? json({ error: fake.deny[1] }, fake.deny[0]) : json(fake.state);
   return [404, 'text/plain', 'Not found'];
 }
@@ -115,7 +116,8 @@ async function webOutsideColour() {   // colour and brightness show only where t
   assert.strictEqual(await page.isVisible('#colourBox'), false);
   assert.strictEqual(await page.textContent('#status'), 'Following the music');
   assert.strictEqual(await page.textContent('#missing'), 'Left lamp not found. Check that it has power.');
-  assert.deepStrictEqual(await sent(() => page.tap('.lamp[data-i="0"]')), []);
+  assert.ok(await page.isDisabled('.lamp[data-i="0"]'));
+  assert.deepStrictEqual(await sent(() => page.tap('.lamp[data-i="0"]', { force: true })), []);
 }
 async function webScenes() {
   const page = await app(); await page.tap('#gear');
@@ -224,7 +226,7 @@ async function webPolling() {
 }
 async function webOneLamp() {
   fake.state.single = true; const page = await app();
-  await page.tap('.lamp[data-i="1"]');
+  await page.tap('.lamp[data-i="1"]', { force: true });
   assert.deepStrictEqual(await sent(() => page.tap('#colors button[data-c="4"]')), ['/api/cmd lamp=both&c=4']);
 }
 async function webOneLampTarget() {   // a lamp picked before the laptop said "one IR LED" must not stay picked
@@ -314,9 +316,36 @@ async function webTouchSize() {
   assert.deepStrictEqual(await tooSmall(page, '#choice button, .round, .lamp, #more'), []);
   const small = await tooSmall(page, '#colors button, #levels button');
   await page.tap('#gear');
-  const sw = await tooSmall(page, '.sw');
   setup(await page.locator('.sw').count() === 4, 'switches missing');
-  await knownGap('F-WEB-07', async () => assert.deepStrictEqual([...small, ...sw], [], `${small.length + sw.length} controls under 44x44`));
+  assert.deepStrictEqual([...small, ...await tooSmall(page, '.sw, .pill, .scene, #done')], []);   // F-WEB-07
+  await page.context().close();
+  const narrow = await app({ width: 320 });
+  assert.deepStrictEqual(await tooSmall(narrow, '#colors button'), []);
+}
+async function webRedrawKeepsFocus() {   // a poll, even one that changes things, must not replace the focused button
+  const page = await app();
+  await page.focus('#colors button[data-c="12"]');
+  fake.state.lamps[0] = { ...fake.state.lamps[0], colour: '#ff8000', colourName: 'orange' };
+  await page.waitForSelector('#colors button[data-c="12"][aria-pressed="true"]');
+  assert.strictEqual(await page.evaluate(() => document.activeElement.dataset.c), '12');
+}
+async function webViewOnly() {   // a refused control says why without covering the app
+  const page = await app();
+  fake.viewOnly = true;
+  await page.tap('#power');
+  await page.waitForSelector('#missing.show:has-text("may look but not control")');
+  assert.strictEqual(await page.isVisible('#lock'), false);
+}
+async function webTextSize() {   // text at 200% (the iPhone's Text Size moves the root size) must not push the page sideways
+  for (const width of [320, 390]) {
+    const page = await app({ width });
+    await page.addStyleTag({ content: 'html{font-size:34px}' });
+    assert.ok(parseFloat(await page.$eval('h1', e => getComputedStyle(e).fontSize)) > 60, 'text did not grow');
+    assert.strictEqual(await overflow(page), 0, 'lamps page at ' + width);
+    await page.tap('#gear');
+    assert.strictEqual(await overflow(page), 0, 'settings at ' + width);
+    await page.context().close();
+  }
 }
 
 // ---------- the board's own page ----------
@@ -442,7 +471,7 @@ async function knownGap(finding, wanted) {
 
 const cases = [webPages, webLampControls, webScenes, webSyncSwitches, webSafeQuery, webPairing, webPairCodeStays, webPairRefused, webAccessRemoved, webAccessRefused,
   webAccessRestored, webOffline, webPolling, webOneLamp, webOneLampTarget, webSteps, webMovie, webNamesEscaped, webNameCannotStealToken, webNames, webSwitchNames, webThemes, webOutsideColour,
-  webInstall, webSmallScreen, webTouchSize, pageControls, pageWifi, pageNamesEscaped, pageLockedSetup, pageLockedWhileOpen, pagePolling, pageNames, pageSmallScreen, pageNarrow, pageTouchSize];
+  webInstall, webSmallScreen, webTouchSize, webRedrawKeepsFocus, webViewOnly, webTextSize, pageControls, pageWifi, pageNamesEscaped, pageLockedSetup, pageLockedWhileOpen, pagePolling, pageNames, pageSmallScreen, pageNarrow, pageTouchSize];
 
 (async () => {
   const only = process.argv[2], run = only ? cases.filter(c => c.name === only) : cases;
