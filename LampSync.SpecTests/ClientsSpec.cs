@@ -98,7 +98,7 @@ public class ClientsSpec {
       Assert.Equal(Sorted(lamp.Keys), Sorted(All(Web, @"\b(?:l|a|b|cur)\.(name|on|power|colour\w*|level|found)\b")));
       var top = All(Cut(Api, "struct LampState: Codable, Hashable {", "var anyOn"), @"var (\w+):");
       var inner = All(Cut(Api, "struct LampInfo: Codable, Hashable {", "}"), @"var (\w+):");
-      Assert.Equal(Sorted(json.Keys.Where(k => k != "fx" && k != "choice" && k != "doing" && k != "soundbar")), Sorted(top));   // the iPhone does not read these
+      Assert.Equal(Sorted(json.Keys.Where(k => k != "fx" && k != "choice" && k != "doing" && k != "soundbar" && k != "speaker")), Sorted(top));   // the iPhone does not read these
       Assert.Equal(Sorted(lamp.Keys.Where(k => k != "found")), Sorted(inner));
     }
   }
